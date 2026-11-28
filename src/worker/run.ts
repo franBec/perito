@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 
-import { runEffect } from "@/effect/runtime";
+import { runEffect, type AppServices } from "@/effect/runtime";
 import {
   processNextJob,
   type JobHandlers,
@@ -32,7 +32,7 @@ function logOutcome(result: Extract<JobRunResult, { processed: true }>) {
 
 export async function runWorkerOnce(
   config: WorkerConfig,
-  handlers: JobHandlers,
+  handlers: JobHandlers<AppServices>,
 ): Promise<JobRunResult> {
   const result = await runEffect(
     processNextJob({
@@ -54,7 +54,7 @@ export async function runWorkerOnce(
 
 export async function runWorkerLoop(
   config: WorkerConfig,
-  handlers: JobHandlers,
+  handlers: JobHandlers<AppServices>,
   isStopping: () => boolean = () => false,
 ): Promise<void> {
   logger.info("worker.started", {

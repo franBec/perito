@@ -2,7 +2,11 @@ import { notFound } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { documentKindLabel, getClaimDetail } from "@/features/claims";
+import {
+  documentKindLabel,
+  getClaimDetail,
+  type ClaimDocument,
+} from "@/features/claims";
 import { runQuery } from "@/lib/query";
 
 const euro = new Intl.NumberFormat("en-GB", {
@@ -35,6 +39,74 @@ function DetailRow({ label, value }: { label: string; value: string }) {
     <div className="flex justify-between gap-4">
       <span className="text-muted-foreground">{label}</span>
       <span className="text-right font-medium">{value}</span>
+    </div>
+  );
+}
+
+function formatPageCount(pageCount: number): string {
+  return pageCount === 1 ? "1 page" : `${pageCount} pages`;
+}
+
+function extractionLabel(document: ClaimDocument): string {
+  if (document.extractionStatus === "READY") {
+    return "Text ready";
+  }
+
+  if (document.extractionStatus === "FAILED") {
+    return "Extraction failed";
+  }
+
+  return "Extraction pending";
+}
+
+function DocumentExtraction({ document }: { document: ClaimDocument }) {
+  if (document.mime !== "application/pdf") {
+    return null;
+  }
+
+  if (document.extractionStatus === "PENDING") {
+    return (
+      <p className="mt-2 text-sm text-muted-foreground">
+        Text extraction pending.
+      </p>
+    );
+  }
+
+  if (document.extractionStatus === "FAILED") {
+    return (
+      <p className="mt-2 text-sm text-muted-foreground">
+        Text extraction failed:{" "}
+        {document.extractionError ?? "Unknown extraction error."}
+      </p>
+    );
+  }
+
+  if (document.pages.length === 0) {
+    return (
+      <p className="mt-2 text-sm text-muted-foreground">
+        No text layer found in this PDF.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-3 space-y-4 border-t pt-3">
+      {document.pages.map((page) => (
+        <div key={page.pageNumber} className="space-y-1">
+          <p className="font-mono text-xs text-muted-foreground">
+            Page {page.pageNumber} · {page.charCount} chars
+          </p>
+          <p className="whitespace-pre-wrap break-words text-sm">
+            {page.preview.length > 0 ? (
+              page.preview
+            ) : (
+              <span className="text-muted-foreground">
+                No text on this page.
+              </span>
+            )}
+          </p>
+        </div>
+      ))}
     </div>
   );
 }
@@ -130,17 +202,35 @@ export default async function ClaimDetailPage({
               {claim.documents.map((document) => (
                 <li
                   key={document.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                  className="space-y-2 py-3 first:pt-0 last:pb-0"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">
-                      {document.filename}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {documentKindLabel(document.kind)} · {document.mime} ·{" "}
-                      {formatBytes(document.sizeBytes)}
-                    </p>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">
+                        {document.filename}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {documentKindLabel(document.kind)} · {document.mime} ·{" "}
+                        {formatBytes(document.sizeBytes)}
+                        {document.pageCount !== null &&
+                        document.pageCount > 0
+                          ? ` · ${formatPageCount(document.pageCount)}`
+                          : ""}
+                      </p>
+                    </div>
+                    {document.mime === "application/pdf" ? (
+                      <Badge
+                        variant={
+                          document.extractionStatus === "FAILED"
+                            ? "destructive"
+                            : "secondary"
+                        }
+                      >
+                        {extractionLabel(document)}
+                      </Badge>
+                    ) : null}
                   </div>
+                  <DocumentExtraction document={document} />
                 </li>
               ))}
             </ul>

@@ -4,7 +4,11 @@ import type { AppError } from "@/lib/errors";
 
 import type { ClaimDetail, ClaimSummary } from "../dto";
 import type { ClaimState, ClaimType } from "../../domain/claim";
-import type { DocumentKind, UploadMime } from "../../domain/document";
+import type {
+  DocumentExtractionStatus,
+  DocumentKind,
+  UploadMime,
+} from "../../domain/document";
 
 export interface ClaimsRepositoryShape {
   findDetailById(id: string): Effect.Effect<ClaimDetail | null, AppError>;
@@ -31,6 +35,12 @@ export interface ClaimsRepositoryShape {
       payload: Record<string, unknown>;
       now: Date;
     };
+    jobs: Array<{
+      id: string;
+      step: "extract-document-pages";
+      payload: { documentId: string };
+      idempotencyKey: string;
+    }>;
   }): Effect.Effect<{ id: string }, AppError>;
   getState(id: string): Effect.Effect<ClaimState | null, AppError>;
   transitionState(input: {
@@ -40,6 +50,34 @@ export interface ClaimsRepositoryShape {
     actor: string;
     now: Date;
   }): Effect.Effect<{ state: ClaimState; version: number }, AppError>;
+  findDocumentForExtraction(documentId: string): Effect.Effect<
+    {
+      id: string;
+      claimId: string;
+      filename: string;
+      mime: string;
+      storageKey: string;
+      pageCount: number | null;
+      extractionStatus: DocumentExtractionStatus;
+    } | null,
+    AppError
+  >;
+  replaceDocumentPages(input: {
+    documentId: string;
+    claimId: string;
+    filename: string;
+    pageCount: number;
+    pages: Array<{ pageNumber: number; text: string; charCount: number }>;
+    now: Date;
+  }): Effect.Effect<void, AppError>;
+  markDocumentExtractionFailed(input: {
+    documentId: string;
+    claimId: string;
+    filename: string;
+    reason: string;
+    message: string;
+    now: Date;
+  }): Effect.Effect<void, AppError>;
 }
 
 export class ClaimsRepository extends Context.Service<

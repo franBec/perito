@@ -48,6 +48,17 @@ export const documentKindValues = [
 
 export const documentKindEnum = pgEnum("document_kind", documentKindValues);
 
+export const documentExtractionStatusValues = [
+  "PENDING",
+  "READY",
+  "FAILED",
+] as const;
+
+export const documentExtractionStatusEnum = pgEnum(
+  "document_extraction_status",
+  documentExtractionStatusValues,
+);
+
 const timestamps = () => ({
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
@@ -132,11 +143,38 @@ export const documents = pgTable(
     sizeBytes: integer("size_bytes").default(0).notNull(),
     storageKey: text("storage_key").notNull(),
     pageCount: integer("page_count"),
+    extractionStatus: documentExtractionStatusEnum("extraction_status")
+      .default("PENDING")
+      .notNull(),
+    extractionError: text("extraction_error"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
   (table) => [index("documents_claim_id_idx").on(table.claimId)],
+);
+
+export const documentPages = pgTable(
+  "document_pages",
+  {
+    id: text("id").primaryKey(),
+    documentId: text("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    pageNumber: integer("page_number").notNull(),
+    text: text("text").notNull(),
+    charCount: integer("char_count").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("document_pages_document_id_idx").on(table.documentId),
+    uniqueIndex("document_pages_document_id_page_number_idx").on(
+      table.documentId,
+      table.pageNumber,
+    ),
+  ],
 );
 
 export const caseEvents = pgTable(

@@ -1,16 +1,29 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
-import { caseEvents, claims, clients, documents, policies } from "@/db/schema";
+import {
+  caseEvents,
+  claims,
+  clients,
+  documentPages,
+  documents,
+  jobs,
+  policies,
+} from "@/db/schema";
 import { Db } from "@/effect/services/db";
-import type { ClaimDetail, ClaimSummary } from "../../application/dto";
+import type {
+  ClaimDetail,
+  ClaimDocumentPage,
+  ClaimSummary,
+} from "../../application/dto";
 import {
   ClaimsRepository,
   type ClaimsRepositoryShape,
 } from "../../application/ports/claims-repository";
 import { claimStateLabel, type ClaimState } from "../../domain/claim";
+import { documentPagePreview } from "../../domain/extraction";
 import { ConflictError, DatabaseError } from "@/lib/errors";
 
 export const ClaimsRepositoryLive = Layer.effect(
@@ -76,11 +89,45 @@ export const ClaimsRepositoryLive = Layer.effect(
                 filename: documents.filename,
                 mime: documents.mime,
                 sizeBytes: documents.sizeBytes,
+                pageCount: documents.pageCount,
+                extractionStatus: documents.extractionStatus,
+                extractionError: documents.extractionError,
                 createdAt: documents.createdAt,
               })
               .from(documents)
               .where(eq(documents.claimId, id))
               .orderBy(asc(documents.createdAt), asc(documents.id));
+
+            const documentIds = documentRows.map((document) => document.id);
+            const pageRows =
+              documentIds.length === 0
+                ? []
+                : await db
+                    .select({
+                      documentId: documentPages.documentId,
+                      pageNumber: documentPages.pageNumber,
+                      charCount: documentPages.charCount,
+                      text: documentPages.text,
+                    })
+                    .from(documentPages)
+                    .where(inArray(documentPages.documentId, documentIds))
+                    .orderBy(
+                      asc(documentPages.documentId),
+                      asc(documentPages.pageNumber),
+                    );
+
+            const pagesByDocument = new Map<string, ClaimDocumentPage[]>();
+
+            for (const page of pageRows) {
+              const pages = pagesByDocument.get(page.documentId) ?? [];
+
+              pages.push({
+                pageNumber: page.pageNumber,
+                charCount: page.charCount,
+                preview: documentPagePreview(page.text),
+              });
+              pagesByDocument.set(page.documentId, pages);
+            }
 
             return {
               id: row.id,
@@ -89,7 +136,10 @@ export const ClaimsRepositoryLive = Layer.effect(
               summary: row.summary,
               client,
               policy,
-              documents: documentRows,
+              documents: documentRows.map((document) => ({
+                ...document,
+                pages: pagesByDocument.get(document.id) ?? [],
+              })),
             };
           },
           catch: (cause) => new DatabaseError({ cause }),
@@ -154,6 +204,24 @@ export const ClaimsRepositoryLive = Layer.effect(
                 payload: input.event.payload,
                 createdAt: input.event.now,
               });
+
+              if (input.jobs.length > 0) {
+                await tx.insert(jobs).values(
+                  input.jobs.map((job) => ({
+                    id: job.id,
+                    claimId: input.claim.id,
+                    step: job.step,
+                    payload: job.payload,
+                    status: "PENDING" as const,
+                    attempts: 0,
+                    maxAttempts: 3,
+                    runAfter: input.claim.now,
+                    idempotencyKey: job.idempotencyKey,
+                    createdAt: input.claim.now,
+                    updatedAt: input.claim.now,
+                  })),
+                );
+              }
             });
 
             return { id: input.claim.id };
@@ -230,6 +298,110 @@ export const ClaimsRepositoryLive = Layer.effect(
           }
 
           return row;
+        }),
+
+      findDocumentForExtraction: (documentId: string) =>
+        Effect.tryPromise({
+          try: async () => {
+            const [row] = await db
+              .select({
+                id: documents.id,
+                claimId: documents.claimId,
+                filename: documents.filename,
+                mime: documents.mime,
+                storageKey: documents.storageKey,
+                pageCount: documents.pageCount,
+                extractionStatus: documents.extractionStatus,
+              })
+              .from(documents)
+              .where(eq(documents.id, documentId))
+              .limit(1);
+
+            return row ?? null;
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      replaceDocumentPages: (input) =>
+        Effect.tryPromise({
+          try: async () => {
+            await db.transaction(async (tx) => {
+              await tx
+                .delete(documentPages)
+                .where(eq(documentPages.documentId, input.documentId));
+
+              if (input.pages.length > 0) {
+                await tx.insert(documentPages).values(
+                  input.pages.map((page) => ({
+                    id: randomUUID(),
+                    documentId: input.documentId,
+                    pageNumber: page.pageNumber,
+                    text: page.text,
+                    charCount: page.charCount,
+                    createdAt: input.now,
+                  })),
+                );
+              }
+
+              await tx
+                .update(documents)
+                .set({
+                  pageCount: input.pageCount,
+                  extractionStatus: "READY",
+                  extractionError: null,
+                })
+                .where(eq(documents.id, input.documentId));
+
+              await tx.insert(caseEvents).values({
+                id: randomUUID(),
+                claimId: input.claimId,
+                actor: "worker",
+                type: "DOCUMENT_PAGES_EXTRACTED",
+                payload: {
+                  documentId: input.documentId,
+                  filename: input.filename,
+                  pageCount: input.pageCount,
+                },
+                createdAt: input.now,
+              });
+            });
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      markDocumentExtractionFailed: (input) =>
+        Effect.tryPromise({
+          try: async () => {
+            await db.transaction(async (tx) => {
+              await tx
+                .delete(documentPages)
+                .where(eq(documentPages.documentId, input.documentId));
+
+              await tx
+                .update(documents)
+                .set({
+                  extractionStatus: "FAILED",
+                  extractionError: input.message,
+                  pageCount: null,
+                })
+                .where(eq(documents.id, input.documentId));
+
+              await tx.insert(caseEvents).values({
+                id: randomUUID(),
+                claimId: input.claimId,
+                actor: "worker",
+                type: "DOCUMENT_EXTRACTION_FAILED",
+                payload: {
+                  documentId: input.documentId,
+                  filename: input.filename,
+                  reason: input.reason,
+                  message: input.message,
+                },
+                createdAt: input.now,
+              });
+            });
+          },
+          catch: (cause) => new DatabaseError({ cause }),
         }),
     } satisfies ClaimsRepositoryShape;
   }),

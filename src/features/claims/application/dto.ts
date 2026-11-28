@@ -1,5 +1,8 @@
 import type { ClaimState } from "../domain/claim";
-import type { DocumentKind } from "../domain/document";
+import type {
+  DocumentExtractionStatus,
+  DocumentKind,
+} from "../domain/document";
 
 export type ClaimDetailClient = {
   name: string;
@@ -14,12 +17,22 @@ export type ClaimDetailPolicy = {
   franquiaCents: number;
 };
 
+export type ClaimDocumentPage = {
+  pageNumber: number;
+  charCount: number;
+  preview: string;
+};
+
 export type ClaimDocument = {
   id: string;
   kind: DocumentKind;
   filename: string;
   mime: string;
   sizeBytes: number;
+  pageCount: number | null;
+  extractionStatus: DocumentExtractionStatus;
+  extractionError: string | null;
+  pages: ClaimDocumentPage[];
   createdAt: Date;
 };
 
