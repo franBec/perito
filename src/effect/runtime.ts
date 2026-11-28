@@ -1,8 +1,6 @@
-import { Layer, ManagedRuntime } from "effect";
+import { ManagedRuntime } from "effect";
 
-import { DbLive } from "./services/db";
-
-export const AppLayer = Layer.mergeAll(DbLive);
+import { AppLayer } from "@/composition/app-layer";
 
 export const runtime = ManagedRuntime.make(AppLayer);
 

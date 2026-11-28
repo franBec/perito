@@ -33,6 +33,7 @@ Done:
 - Placeholder pages: `/dashboard`, `/claims`, `/approvals`, `/evals`, `/settings`.
 - README, AGENTS.md, MIT license, `.env.example`.
 - Verified: lint, typecheck, tests, build, production start, browser login, auth redirect, health.
+- Engineering guardrails: hexagonal layer rules, boundary error contract, `dependency-cruiser`, policy tests, Playwright BDD harness, CI gate, protected `main`.
 
 Not done:
 
@@ -148,6 +149,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 ## Slice map
 
 - [x] Slice 0 — Scaffold
+- [x] Slice 0.5 — Engineering guardrails
 - [ ] Slice 1 — Domain schema and demo seed
 - [ ] Slice 2 — Durable worker and job queue
 - [ ] Slice 3 — Claim intake upload and storage
@@ -174,7 +176,6 @@ P1/P2 after the golden path:
 - Multi-insurer checklist config
 - “Ask Perito” case chat
 - Client status page
-- Playwright end-to-end test
 
 ## Slice details
 
@@ -189,6 +190,29 @@ Acceptance met:
 - Protected layout redirects to `/login`.
 - `/api/health` checks Postgres through Effect.
 - Lint, typecheck, tests and build pass.
+
+### Slice 0.5 — Engineering guardrails
+
+Status: done. Implemented before the domain schema.
+
+Build:
+
+- Layer map and dependency rules in `docs/architecture.md`.
+- `dependency-cruiser` rules plus policy/shape tests.
+- Standard error contract: `ActionResult`, RFC 9457 problem responses, `error.tsx`.
+- `lib/env`, composition root and runtime wiring.
+- Playwright + `playwright-bdd` harness on port `3100` against `perito_e2e`.
+- Mock email/insurer env and fixture LLM mode.
+- GitHub Actions gate and protected `main`.
+- PR template with Mermaid diagrams and recording workflow.
+
+Acceptance met:
+
+- `pnpm verify` passes.
+- `pnpm test:bdd` passes the login flow.
+- `ci-gate` is the required check.
+- `fix/*` runs verify plus smoke BDD.
+- Markdown-only PRs pass the gate without the heavy jobs.
 
 ### Slice 1 — Domain schema and demo seed
 

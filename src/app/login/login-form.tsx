@@ -29,7 +29,7 @@ export function LoginForm() {
 
       {state.error ? (
         <p className="text-sm text-destructive" role="alert">
-          {state.error}
+          {state.error.fields?.password?.[0] ?? state.error.message}
         </p>
       ) : null}
 

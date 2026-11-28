@@ -1,0 +1,67 @@
+import "dotenv/config";
+
+import { existsSync } from "node:fs";
+
+import { defineConfig, devices } from "@playwright/test";
+import { defineBddConfig } from "playwright-bdd";
+
+const testDir = defineBddConfig({
+  features: "e2e/features/**/*.feature",
+  steps: "e2e/steps/**/*.ts",
+  outputDir: ".features-gen",
+});
+
+const isCi = Boolean(process.env.CI);
+const port = 3100;
+const baseURL = `http://localhost:${port}`;
+const databaseUrl =
+  process.env.DATABASE_URL_TEST ?? process.env.DATABASE_URL ?? "";
+const chromePath =
+  process.env.CHROME_PATH ??
+  "/etc/profiles/per-user/pollito/bin/google-chrome";
+const executablePath =
+  !isCi && existsSync(chromePath) ? chromePath : undefined;
+
+export default defineConfig({
+  testDir,
+  outputDir: "test-results",
+  fullyParallel: false,
+  workers: 1,
+  forbidOnly: isCi,
+  retries: isCi ? 1 : 0,
+  timeout: 30_000,
+  reporter: isCi
+    ? [["github"], ["html", { open: "never" }]]
+    : [["list"], ["html", { open: "never" }]],
+  use: {
+    baseURL,
+    trace: "retain-on-failure",
+    video: process.env.PW_VIDEO === "on" ? "on" : "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(executablePath
+          ? { launchOptions: { executablePath } }
+          : {}),
+      },
+    },
+  ],
+  webServer: {
+    command: isCi ? "pnpm start" : "pnpm dev",
+    url: baseURL,
+    reuseExistingServer: !isCi,
+    timeout: 120_000,
+    env: {
+      PORT: String(port),
+      DATABASE_URL: databaseUrl,
+      BETTER_AUTH_URL: baseURL,
+      EMAIL_GATEWAY: "mock",
+      INSURER_GATEWAY: "mock",
+      LLM_MODE: "fixture",
+    },
+  },
+});
