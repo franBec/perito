@@ -1,0 +1,128 @@
+import { Data } from "effect";
+
+export const ERROR_CODES = [
+  "VALIDATION_FAILED",
+  "UNAUTHENTICATED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "CONFLICT",
+  "RATE_LIMITED",
+  "UPSTREAM_UNAVAILABLE",
+  "INTERNAL",
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+const errorCodes: ReadonlySet<string> = new Set(ERROR_CODES);
+
+/**
+ * Every failure that crosses an application boundary satisfies this shape.
+ * The boundary adds a trace id and strips causes before the UI sees it.
+ */
+export interface AppError {
+  readonly _tag: string;
+  readonly code: ErrorCode;
+  readonly message: string;
+  readonly reason?: string;
+  readonly fields?: Record<string, string[]>;
+  readonly retryable?: boolean;
+  readonly cause?: unknown;
+}
+
+export class ValidationError extends Data.TaggedError("ValidationError")<{
+  message: string;
+  fields: Record<string, string[]>;
+}> {
+  readonly code = "VALIDATION_FAILED" as const;
+  readonly retryable = false as const;
+}
+
+export class UnauthenticatedError extends Data.TaggedError(
+  "UnauthenticatedError",
+)<{
+  message: string;
+  cause?: unknown;
+}> {
+  readonly code = "UNAUTHENTICATED" as const;
+  readonly retryable = false as const;
+}
+
+export class ForbiddenError extends Data.TaggedError("ForbiddenError")<{
+  message: string;
+  reason?: string;
+}> {
+  readonly code = "FORBIDDEN" as const;
+  readonly retryable = false as const;
+}
+
+export class NotFoundError extends Data.TaggedError("NotFoundError")<{
+  resource: string;
+  id?: string;
+}> {
+  readonly code = "NOT_FOUND" as const;
+  readonly retryable = false as const;
+  readonly message: string;
+
+  constructor(args: { resource: string; id?: string }) {
+    super(args);
+    this.message = args.id
+      ? `${args.resource} ${args.id} not found`
+      : `${args.resource} not found`;
+  }
+}
+
+export class ConflictError extends Data.TaggedError("ConflictError")<{
+  message: string;
+  reason: string;
+}> {
+  readonly code = "CONFLICT" as const;
+  readonly retryable = false as const;
+}
+
+export class RateLimitedError extends Data.TaggedError("RateLimitedError")<{
+  message: string;
+  retryAfterSeconds?: number;
+}> {
+  readonly code = "RATE_LIMITED" as const;
+  readonly retryable = true as const;
+}
+
+export class UpstreamError extends Data.TaggedError("UpstreamError")<{
+  message: string;
+  service: string;
+  retryable: boolean;
+  cause?: unknown;
+}> {
+  readonly code = "UPSTREAM_UNAVAILABLE" as const;
+}
+
+export class DatabaseError extends Data.TaggedError("DatabaseError")<{
+  cause: unknown;
+}> {
+  readonly code = "UPSTREAM_UNAVAILABLE" as const;
+  readonly retryable = true as const;
+  readonly message = "Database unavailable";
+}
+
+export class InternalError extends Data.TaggedError("InternalError")<{
+  message: string;
+  cause?: unknown;
+}> {
+  readonly code = "INTERNAL" as const;
+  readonly retryable = false as const;
+}
+
+export function isAppError(value: unknown): value is AppError {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const candidate = value as Partial<AppError>;
+
+  return (
+    typeof candidate._tag === "string" &&
+    typeof candidate.code === "string" &&
+    errorCodes.has(candidate.code) &&
+    typeof candidate.message === "string"
+  );
+}

@@ -29,13 +29,16 @@ The app is deployed as a synthetic demo. No real client data.
 
 ## Status
 
-Scaffold complete. What works today:
+Scaffold plus engineering guardrails. What works today:
 
 - Next.js 16 App Router, Tailwind 4, shadcn dashboard shell.
 - Better Auth email/password login with a seeded demo advisor.
-- Dedicated Postgres 17 via Docker Compose.
+- Dedicated Postgres 17 via Docker Compose, plus a separate `perito_e2e` database.
 - Drizzle schema and migration for Better Auth tables.
 - Effect 4 `ManagedRuntime`, `Db` service, typed error, health route.
+- Standard error boundary: `ActionResult` for actions, RFC 9457 problem responses for routes.
+- Hexagonal layer rules enforced by `dependency-cruiser` and policy tests.
+- Playwright + `playwright-bdd` login flow and GitHub Actions `ci-gate`.
 - English UI, prepared for PT-PT client communications.
 
 Next: claim domain schema, PDF ingestion, extraction with citations, checklist, approvals, coverage check, form fill, submission, traces and evals.
@@ -52,6 +55,7 @@ Next: claim domain schema, PDF ingestion, extraction with citations, checklist, 
   - Primary: `deepseek/deepseek-v4.1-flash`
   - Fallback/drafting: `z-ai/glm-5.3-flash`
 - **Documents**: `unpdf` for PDF text, `pdf-lib` for form filling
+- **Tests**: Vitest 5, `@effect/vitest`, Playwright 1.65 + `playwright-bdd`
 - **Tests**: Vitest 5, `@effect/vitest`
 - **Deploy**: Docker Compose, Coolify, `perito.pollito.tech`
 
@@ -82,15 +86,28 @@ pnpm dev          # Next.js dev server
 pnpm build        # production build
 pnpm start        # production server
 pnpm lint         # ESLint
+pnpm typegen      # generate Next route types
 pnpm typecheck    # tsc --noEmit
-pnpm test         # Vitest
+pnpm test         # unit + architecture policy
+pnpm test:unit
+pnpm test:arch
+pnpm test:bdd     # Playwright BDD on port 3100
+pnpm verify       # lint + typecheck + arch + unit
+pnpm verify:full  # verify + build + test DB reset + BDD
 pnpm db:up        # start local Postgres on :5433
 pnpm db:down      # stop local Postgres
 pnpm db:generate  # generate Drizzle migration
 pnpm db:migrate   # apply migrations
 pnpm db:seed      # create/update the demo advisor
 pnpm db:studio    # Drizzle Studio
+pnpm db:test:create
+pnpm db:test:reset
+pnpm feature:branch "slug"
+pnpm fix:branch "slug"
+pnpm record:flow @flow:name
 ```
+
+Architecture and workflow: `docs/architecture.md` and `docs/pr-workflow.md`.
 
 ## Architecture
 

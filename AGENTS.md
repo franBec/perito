@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold only. Auth, database, Effect runtime and UI shell work. The claim domain schema, agent pipeline, evals and deployment runbook are next.
+Scaffold plus engineering guardrails. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness and CI gate work. The claim domain schema, agent pipeline, evals and deployment runbook are next.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -42,14 +42,26 @@ pnpm dev
 pnpm build
 pnpm start
 pnpm lint
+pnpm typegen
 pnpm typecheck
-pnpm test
+pnpm test              # unit + architecture policy
+pnpm test:unit
+pnpm test:arch
+pnpm test:bdd
+pnpm test:bdd:smoke
+pnpm verify            # lint + typecheck + arch + unit
+pnpm verify:full       # verify + build + test DB reset + BDD
 pnpm db:up
 pnpm db:down
 pnpm db:generate
 pnpm db:migrate
 pnpm db:seed
 pnpm db:studio
+pnpm db:test:create
+pnpm db:test:reset
+pnpm feature:branch "slug"
+pnpm fix:branch "slug"
+pnpm record:flow @flow:name
 pnpm auth:generate
 ```
 
@@ -60,12 +72,14 @@ Local Postgres runs on port `5433` via `compose.dev.yaml`. The database is dedic
 Copy `.env.example` to `.env`. Required:
 
 - `DATABASE_URL`
+- `DATABASE_URL_TEST` (separate `perito_e2e` database; never the dev URL)
 - `BETTER_AUTH_SECRET`
 - `BETTER_AUTH_URL`
 - `DEMO_EMAIL`
 - `DEMO_PASSWORD`
 - `EMAIL_GATEWAY=mock`
 - `INSURER_GATEWAY=mock`
+- `LLM_MODE=live` for the demo, `fixture` for BDD
 - `OPENROUTER_API_KEY` (once the agent pipeline is wired)
 - `OPENROUTER_MODEL_PRIMARY=deepseek/deepseek-v4.1-flash`
 - `OPENROUTER_MODEL_FALLBACK=z-ai/glm-5.3-flash`
@@ -77,23 +91,32 @@ Never commit `.env`. `.env.example` is committed.
 1. **Postgres is durability.** The worker state machine persists every step. Effect is the in-process runtime, not the queue.
 2. **Deterministic core, LLM at the edges.** LLM calls only inside bounded steps with Zod schemas. No free-form agent loop controlling side effects.
 3. **Zod is the single schema layer.** Use Zod for AI SDK tools, structured output, forms and server actions. Do not introduce Effect Schema for the same data.
-4. **Effect services live in `src/effect`.**
-   - `src/effect/runtime.ts` — `ManagedRuntime` and `runEffect`
-   - `src/effect/services/*` — `Db`, `Llm`, `Storage`, `Email`, `Insurer`, `Clock`, `Logger`
-   - `src/effect/errors.ts` — `Data.TaggedError` types
-   - `Live` and `Test` layers
+4. **Hexagonal modules, Effect composition.**
+   - `src/features/<feature>/domain` — pure rules. No React, Next, Effect, Drizzle or DB.
+   - `src/features/<feature>/application` — use cases, ports, DTOs. No Next, React, Drizzle or DB.
+   - `src/features/<feature>/ui` — feature components. No adapters, DB or Drizzle.
+   - `src/features/<feature>/index.ts` — public API. DTOs and use cases only.
+   - `src/adapters/*` — Drizzle repositories and third-party gateways.
+   - `src/composition/app-layer.ts` — the only file that binds ports to adapters.
+   - `src/effect/runtime.ts` — `ManagedRuntime` and `runEffect`.
+   - `src/effect/services/*` — `Db`, `Llm`, `Storage`, `Email`, `Insurer`, `Clock`, `Logger`.
+   - `src/db/*` — Drizzle schema and client only.
 5. **Auth stays outside Effect.** Read the Better Auth session in server components/actions, pass plain data into Effects.
 6. **Human gates are states.** Sending a client email and submitting a claim require approval. Never auto-send.
 7. **Idempotency.** Every outbound effect has an idempotency key. Retries must not duplicate a submission.
 8. **No PII in prompts.** Redact NIF, phone, email and plate before model calls; restore after. Use synthetic data in the demo.
 9. **Citations required.** Any coverage answer must cite a policy clause and page. Low confidence escalates.
 10. **Shadcn imports use `cn` from the `cn` package.** UI components in `src/components/ui` import `cn` from `"cn"`; do not churn them to `@/lib/utils`.
+11. **The DB schema never reaches the UI.** Drizzle types and row shapes stay in `src/db` and `src/adapters`. UI receives DTOs from `application/dto.ts`.
+12. **Errors are mapped at the boundary.** Server actions return `ActionResult<T>`. Route handlers return RFC 9457 `application/problem+json`. UI receives `AppErrorShape`. Never leak a cause, stack or database message.
+
+Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.md`.
 
 ## Next.js 16 notes
 
 - `middleware.ts` is replaced by `proxy.ts`. We currently do not use either; the `(app)` layout guards auth.
-- `cacheComponents` and `partialPrefetching` are disabled in `next.config.ts` to keep dynamic auth pages simple. Do not enable them without checking Suspense requirements.
-- `serverExternalPackages: ["effect"]` is set. Keep it unless the bundler is verified without it.
+- `cacheComponents` and `partialPrefetching` stay at their defaults (disabled) to keep dynamic auth pages simple. Do not enable them without checking Suspense requirements.
+- `serverExternalPackages` is not set. Effect builds through Turbopack today; add the option only if bundling breaks.
 - `cookies()` and `headers()` are async. Await them.
 - Route types are generated; `LayoutProps<"/">` is valid.
 
@@ -112,10 +135,12 @@ Never commit `.env`. `.env.example` is committed.
 ## Effect notes
 
 - Effect 4 uses `Context.Service`, not `Context.Tag`.
-- `runEffect` is the boundary helper. Server actions and route handlers should call it, not React components.
-- `Db` is a `Context.Service` wrapping the Drizzle instance and the `postgres` client.
+- `runEffect` is the low-level boundary helper. Server actions call `runAction`; route handlers wrap with `routeHandler`. Do not call `runEffect` from React components or server action files.
+- `AppError` lives in `src/lib/errors.ts`. The transport mapper lives in `src/lib/error-shape.ts`. Do not create a second error taxonomy.
+- Call `redirect()` and `notFound()` outside `runAction`/`routeHandler` blocks. They throw framework control flow.
+- `Db` is a `Context.Service` wrapping the Drizzle instance and the `postgres` client. Only adapters, auth and the health probe import it.
 - Use `Effect.retry` with `Schedule.exponential`, `Effect.timeout`, and typed errors that distinguish retryable from terminal failures.
-- Tests should swap `Live` layers for deterministic test layers.
+- Tests should use `@effect/vitest` for pure Effect programs. Do not mock repositories; BDD covers the integration.
 - Do not use `@mcrovero/effect-nextjs`; it pins Effect `<4`.
 
 ## Product scope
@@ -163,6 +188,43 @@ The production Compose stack will be:
 - `web` — Next.js, port 3000
 - `worker` — Effect worker, no public port
 
+## Testing and BDD
+
+- `pnpm test:unit` — pure domain logic, adapter mapping, retry classification.
+- `pnpm test:arch` — dependency-cruiser plus policy tests in `tests/policy`.
+- `pnpm test:bdd` — Playwright + `playwright-bdd` against Next.js and Postgres.
+- `pnpm verify` — lint, typecheck, arch, unit.
+- No service tests with mocked repositories. BDD covers use cases through the real database.
+- BDD features live in `e2e/features`, steps in `e2e/steps`. Tag flows with `@flow:<name>` and critical scenarios with `@smoke`.
+- E2E runs on port `3100` against `perito_e2e`, never the dev database.
+- `scripts/db-test-reset.ts` refuses a database name that does not end in `_test` or `_e2e`.
+- Third parties are adapters selected by env: mock email, mock insurer, fixture LLM.
+- Unit tests are for pure logic and adapters that cannot be reached through the browser.
+
+## PR workflow
+
+- Branch: `pnpm feature:branch "slug"` → `feature/<epoch>-<slug>`.
+- Fix: `pnpm fix:branch "slug"` → `fix/<epoch>-<slug>`.
+- `main` is protected. Every change lands through a PR and the `ci-gate` check.
+- Feature PRs: Mermaid sequence diagrams, verification commands, recording.
+- `fix/*`: short body, `verify` plus smoke BDD.
+- Markdown-only PRs: `ci-gate` passes automatically.
+- A new feature follows this order: Gherkin scenario → domain → ports → use cases → adapter → composition → DTO → UI → BDD → PR.
+
+Full process: `docs/pr-workflow.md`.
+
+## Definition of done
+
+- The roadmap slice acceptance criteria pass.
+- `pnpm verify` passes.
+- A BDD scenario covers the changed flow, or the change is docs/fix only.
+- Architecture rules pass without a new exception.
+- No schema type or Drizzle query reached the UI.
+- Errors are mapped at the boundary and contain no cause.
+- Human approval gates are unchanged.
+- PR has the flow diagram and recording (feature PRs).
+- Roadmap updated when the slice lands.
+
 ## Code conventions
 
 - TypeScript strict. No `any` unless isolated and justified.
@@ -180,3 +242,8 @@ The production Compose stack will be:
 - `scripts/seed.ts` must call `client.end()` or the process hangs.
 - Better Auth CLI is installed as the `auth` dev dependency. `pnpm auth:generate` regenerates the Drizzle auth schema.
 - The shadcn `dashboard-01` block was generated and then trimmed. Unused UI primitives may remain; do not delete them unless you verify nothing imports them.
+- Playwright uses the system Google Chrome through `CHROME_PATH` (default Nix profile path) locally on NixOS. CI uses downloaded Chromium.
+- `bddgen` generates `.features-gen` before Playwright runs. Use the pnpm scripts; do not run `playwright test` directly on a clean tree.
+- `next typegen` generates `.next/types` (including `LayoutProps`). Run `pnpm typegen` before `pnpm typecheck` on a clean tree; `pnpm verify` does it.
+- `server-only` cannot be imported by `src/db` because `scripts/seed.ts` imports the same module. Keep the import rule in `dependency-cruiser` instead.
+- `src/db/index.ts` uses a relative import to `lib/env` so `tsx` scripts can resolve it without the Next alias.

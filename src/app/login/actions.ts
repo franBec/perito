@@ -1,14 +1,18 @@
 "use server";
 
+import { Effect } from "effect";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import type { FormState } from "@/lib/action";
+import { runAction } from "@/lib/action";
 import { auth } from "@/lib/auth";
+import { env } from "@/lib/env";
+import { toAppErrorShape } from "@/lib/error-shape";
+import { UnauthenticatedError, ValidationError } from "@/lib/errors";
 
-export type LoginState = {
-  error: string | null;
-};
+export type LoginState = FormState;
 
 const loginSchema = z.object({
   password: z.string().min(1, "Enter the demo password."),
@@ -23,22 +27,37 @@ export async function login(
   });
 
   if (!parsed.success) {
-    return { error: "Enter the demo password." };
+    const error = new ValidationError({
+      message: "Enter the demo password.",
+      fields: { password: ["Enter the demo password."] },
+    });
+
+    return { error: toAppErrorShape(error, crypto.randomUUID()) };
   }
 
-  try {
-    await auth.api.signInEmail({
-      body: {
-        email: process.env.DEMO_EMAIL ?? "demo@perito.pt",
-        password: parsed.data.password,
-        rememberMe: false,
-      },
-      headers: await headers(),
-    });
-  } catch {
-    return {
-      error: "Wrong password. Use the demo password from the submission email.",
-    };
+  const requestHeaders = await headers();
+  const result = await runAction(
+    Effect.tryPromise({
+      try: () =>
+        auth.api.signInEmail({
+          body: {
+            email: env.DEMO_EMAIL,
+            password: parsed.data.password,
+            rememberMe: false,
+          },
+          headers: requestHeaders,
+        }),
+      catch: (cause) =>
+        new UnauthenticatedError({
+          message:
+            "Wrong password. Use the demo password from the submission email.",
+          cause,
+        }),
+    }),
+  );
+
+  if (!result.ok) {
+    return { error: result.error };
   }
 
   redirect("/dashboard");

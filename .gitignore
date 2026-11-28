@@ -12,6 +12,12 @@
 
 # testing
 /coverage
+/test-results
+/playwright-report
+/.features-gen
+
+# pr recordings
+/artifacts
 
 # next.js
 /.next/

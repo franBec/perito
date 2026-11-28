@@ -1,0 +1,181 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DATABASE_URL: postgres://perito:perito@localhost:5433/perito_e2e
+  DATABASE_URL_TEST: postgres://perito:perito@localhost:5433/perito_e2e
+  BETTER_AUTH_SECRET: ci-only-secret-that-is-long-enough
+  BETTER_AUTH_URL: http://localhost:3100
+  DEMO_EMAIL: demo@perito.pt
+  DEMO_PASSWORD: perito-demo-2026
+  EMAIL_GATEWAY: mock
+  INSURER_GATEWAY: mock
+  LLM_MODE: fixture
+
+jobs:
+  detect:
+    name: detect
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
+      is_fix: ${{ steps.changes.outputs.is_fix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed files
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          changed=""
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            git fetch origin "${{ github.base_ref }}" --depth=1
+            changed="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
+          elif [[ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
+            changed="$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}")"
+          fi
+
+          docs_only=true
+          if [[ -z "$changed" ]]; then
+            docs_only=false
+          elif echo "$changed" | grep -qvE '\.md$'; then
+            docs_only=false
+          fi
+
+          is_fix=false
+          if [[ "${{ github.head_ref }}" == fix/* ]]; then
+            is_fix=true
+          fi
+
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "is_fix=$is_fix" >> "$GITHUB_OUTPUT"
+          echo "Changed files:"
+          echo "${changed:-<none>}"
+
+  verify:
+    name: verify
+    needs: detect
+    if: needs.detect.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typegen
+      - run: pnpm typecheck
+      - run: pnpm test:arch
+      - run: pnpm test:unit
+
+  e2e:
+    name: e2e
+    needs: detect
+    if: needs.detect.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: perito
+          POSTGRES_PASSWORD: perito
+          POSTGRES_DB: perito_e2e
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U perito -d perito_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:test:reset
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run BDD
+        shell: bash
+        run: |
+          if [[ "${{ needs.detect.outputs.is_fix }}" == "true" ]]; then
+            pnpm test:bdd:smoke
+          else
+            pnpm test:bdd
+          fi
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  ci-gate:
+    name: ci-gate
+    needs: [detect, verify, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Gate
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "${{ needs.detect.result }}" != "success" ]]; then
+            echo "detect failed"
+            exit 1
+          fi
+
+          if [[ "${{ needs.detect.outputs.docs_only }}" == "true" ]]; then
+            echo "docs-only change: gate passes"
+            exit 0
+          fi
+
+          if [[ "${{ needs.verify.result }}" != "success" ]]; then
+            echo "verify failed: ${{ needs.verify.result }}"
+            exit 1
+          fi
+
+          if [[ "${{ needs.e2e.result }}" != "success" ]]; then
+            echo "e2e failed: ${{ needs.e2e.result }}"
+            exit 1
+          fi
+
+          echo "all checks passed"

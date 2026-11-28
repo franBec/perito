@@ -1,0 +1,121 @@
+# Architecture
+
+Perito is a modular monolith. Next.js owns delivery, Effect owns in-process
+composition, Postgres owns durability. The claim domain does not know about
+React, Next.js or Drizzle.
+
+## Layers
+
+```text
+src/
+  app/                         Next delivery: pages, layouts, actions, route handlers
+  features/
+    <feature>/
+      domain/                  Pure rules, value objects, state transitions
+      application/
+        ports/                 Repository and gateway interfaces
+        use-cases/             Effect programs
+        dto.ts                 Serializable read models for the UI
+      ui/                      Feature components
+      index.ts                 Public API: DTOs and use cases only
+  adapters/
+    persistence/               Drizzle repository implementations
+    llm/                       Live and fixture model adapters
+    email/                     Mock and real email adapters
+    insurer/                   Mock insurer gateway
+    storage/                   Local disk adapter
+  effect/
+    runtime.ts                 ManagedRuntime and runEffect
+    services/                  Db, Clock, Logger and shared gateway ports
+  composition/
+    app-layer.ts               Selects adapters by environment
+  db/
+    schema.ts                  Drizzle schema only
+    index.ts                   Postgres client and Drizzle instance only
+  components/                  Shared UI primitives and shell
+  lib/                         Auth, session, env, errors, boundary wrappers
+```
+
+## Dependency rules
+
+| From | May depend on | Must not depend on |
+| --- | --- | --- |
+| `features/*/domain` | Zod, own domain | React, Next, Effect, Drizzle, DB, adapters |
+| `features/*/application` | domain, Effect, ports | React, Next, Drizzle, DB, adapters |
+| `features/*/ui` | feature public API, shared UI, React | DB, Drizzle, adapters |
+| `app` | feature public API, boundary wrappers, shared UI | DB, Drizzle, adapters |
+| `adapters/*` | ports, domain, Drizzle, SDKs | React, Next, `app` |
+| `composition` | everything | nothing above it |
+| `db` | Drizzle, `lib/env` | features, app, components |
+| `effect` | shared services | features, adapters |
+
+`dependency-cruiser` enforces the rules. Run `pnpm test:arch`.
+
+Cross-feature imports go through `features/<name>/index.ts`. Deep imports are
+rejected.
+
+## Composition
+
+`src/composition/app-layer.ts` is the only file that binds ports to adapters.
+It reads `lib/env` and selects mock or live layers. `src/effect/runtime.ts`
+builds the `ManagedRuntime` from that layer.
+
+Server actions and route handlers call `runAction` or `routeHandler`. Use cases
+return `Effect<A, AppError, ...>` and never import Next.js.
+
+## Errors
+
+Expected failures are values, not throws.
+
+- Server action returns `ActionResult<T>`.
+- Route handler returns RFC 9457 `application/problem+json`.
+- Render crash is caught by `src/app/error.tsx`.
+
+Every failure implements `AppError` from `src/lib/errors.ts`. The boundary
+mapper adds a trace id and strips causes. The UI receives only `AppErrorShape`.
+
+Business state is not an error. `DOCS_PENDING`, `NEEDS_HUMAN`, a missing
+document and an injury escalation are data in the view model. Errors are
+operational: invalid input, forbidden, not found, conflict, upstream down,
+internal.
+
+Never put a Postgres message, prompt text or stack trace in `AppError.message`.
+Log the cause with `lib/logger`.
+
+## Persistence
+
+Drizzle is a query builder, not a repository. Each aggregate has a small
+repository interface in `application/ports` and a Drizzle implementation in
+`adapters/persistence`.
+
+Repositories map rows to domain objects or DTOs. `$inferSelect` and
+`InferSelectModel` stay inside `src/db` and `src/adapters`.
+
+Auth is the sanctioned exception: `src/lib/auth.ts` passes the Drizzle instance
+to Better Auth.
+
+## Tests
+
+- `pnpm test:unit`: pure domain logic, adapter mapping, retry classification.
+- `pnpm test:arch`: dependency-cruiser plus policy tests.
+- `pnpm test:bdd`: Playwright + playwright-bdd against Next.js and Postgres.
+- `pnpm verify`: lint, typecheck, arch, unit.
+
+No service tests with mocked repositories. BDD covers use cases through the
+real database. Unit tests are for pure logic and adapters.
+
+E2E uses a separate `perito_e2e` database on port `5433`. The reset script
+refuses a name that does not end in `_test` or `_e2e`. Third parties are
+adapters selected by environment: mock email, mock insurer, fixture LLM.
+
+## Adding a feature
+
+1. Write the Gherkin scenario in `e2e/features`.
+2. Add domain types and rules.
+3. Add ports and use cases in `application`.
+4. Add the adapter in `adapters`.
+5. Wire the layer in `composition`.
+6. Add DTOs and the feature `index.ts`.
+7. Build the page or action in `app`.
+8. Run `pnpm test:arch`, `pnpm test:unit`, `pnpm test:bdd`.
+9. Open a PR with a Mermaid diagram and a recording.

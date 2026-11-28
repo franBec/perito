@@ -1,8 +1,9 @@
 import { Effect } from "effect";
 
-import { DatabaseError } from "@/effect/errors";
 import { runEffect } from "@/effect/runtime";
 import { Db } from "@/effect/services/db";
+import { DatabaseError } from "@/lib/errors";
+import { routeHandler } from "@/lib/route";
 
 export const runtime = "nodejs";
 
@@ -20,11 +21,8 @@ const healthCheck = Effect.gen(function* () {
   };
 });
 
-export async function GET() {
-  try {
-    const result = await runEffect(healthCheck);
-    return Response.json(result);
-  } catch {
-    return Response.json({ ok: false, service: "perito" }, { status: 503 });
-  }
-}
+export const GET = routeHandler(async () => {
+  const result = await runEffect(healthCheck);
+
+  return Response.json(result);
+});
