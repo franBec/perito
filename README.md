@@ -92,7 +92,7 @@ pnpm test         # unit + architecture policy
 pnpm test:unit
 pnpm test:arch
 pnpm test:bdd     # Playwright BDD on port 3100
-pnpm verify       # lint + typecheck + arch + unit
+pnpm verify       # lint + typegen + typecheck + arch + unit
 pnpm verify:full  # verify + build + test DB reset + BDD
 pnpm db:up        # start local Postgres on :5433
 pnpm db:down      # stop local Postgres

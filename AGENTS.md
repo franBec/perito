@@ -49,7 +49,7 @@ pnpm test:unit
 pnpm test:arch
 pnpm test:bdd
 pnpm test:bdd:smoke
-pnpm verify            # lint + typecheck + arch + unit
+pnpm verify            # lint + typegen + typecheck + arch + unit
 pnpm verify:full       # verify + build + test DB reset + BDD
 pnpm db:up
 pnpm db:down

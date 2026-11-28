@@ -63,6 +63,15 @@ CI runs this detector first:
 `ci-gate` is the only required status check. Branch protection cannot exempt a
 PR by its head branch, so the exception lives in the workflow.
 
+## Branch protection
+
+- `ci-gate` is required and must run on the latest `main`.
+- Pull requests are required; zero approvals because the repo is solo.
+- Linear history. No force pushes or branch deletion.
+- Admin enforcement is on. Use a PR even as the owner.
+- Break glass: temporarily relax the rule in GitHub settings, merge, then restore
+  it. Do not leave `main` unprotected.
+
 ## Local checks before push
 
 ```bash
