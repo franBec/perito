@@ -2,20 +2,33 @@
 set -euo pipefail
 
 pr="${1:-}"
-file="${2:-}"
+shift || true
+files=("$@")
 
-if [[ -z "$pr" || -z "$file" ]]; then
-  echo "usage: pnpm attach:recording <pr-number> <video>" >&2
+if [[ -z "$pr" || ${#files[@]} -eq 0 ]]; then
+  echo "usage: pnpm attach:recording <pr-number> <video> [<video> ...]" >&2
   exit 1
 fi
 
-if [[ ! -f "$file" ]]; then
-  echo "file not found: $file" >&2
-  exit 1
+for file in "${files[@]}"; do
+  if [[ ! -f "$file" ]]; then
+    echo "file not found: $file" >&2
+    exit 1
+  fi
+done
+
+body="Recordings attached. One video per scenario."
+if [[ ${#files[@]} -eq 1 ]]; then
+  body="Recording attached."
 fi
+
+attach_args=()
+for file in "${files[@]}"; do
+  attach_args+=(--attach "$file")
+done
 
 if gh pr comment --help 2>&1 | grep -q -- "--attach"; then
-  gh pr comment "$pr" --body "Recording attached." --attach "$file"
+  gh pr comment "$pr" --body "$body" "${attach_args[@]}"
   exit 0
 fi
 
@@ -48,5 +61,5 @@ if [[ ! -x "$bin" ]]; then
 fi
 
 GH_TOKEN="$(gh auth token)" "$bin" pr comment "$pr" \
-  --body "Recording attached." \
-  --attach "$file"
+  --body "$body" \
+  "${attach_args[@]}"

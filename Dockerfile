@@ -41,10 +41,12 @@ RUN groupadd --system --gid 1001 nodejs && \
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/drizzle ./drizzle
+COPY --from=builder --chown=nextjs:nodejs /app/assets ./assets
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/migrate.mjs /app/scripts/seed.mjs /app/scripts/demo-claim.sql ./scripts/
 COPY --from=tools --chown=nextjs:nodejs /tools/node_modules ./scripts/node_modules
 COPY --from=builder --chown=nextjs:nodejs /app/docker/entrypoint.sh ./entrypoint.sh
 RUN chmod +x ./entrypoint.sh
+RUN mkdir -p /data/uploads && chown nextjs:nodejs /data/uploads
 
 USER nextjs
 EXPOSE 3000

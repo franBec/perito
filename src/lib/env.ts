@@ -23,6 +23,17 @@ const envSchema = z.object({
   WORKER_LEASE_MS: z.coerce.number().int().positive().default(30_000),
   WORKER_BACKOFF_BASE_MS: z.coerce.number().int().positive().default(1000),
   WORKER_BACKOFF_MAX_MS: z.coerce.number().int().positive().default(60_000),
+  UPLOAD_DIR: z.string().min(1).default("./uploads"),
+  UPLOAD_MAX_FILE_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(10_485_760),
+  UPLOAD_MAX_TOTAL_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(26_214_400),
 });
 
 const parsed = envSchema.safeParse(process.env);

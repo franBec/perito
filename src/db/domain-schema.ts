@@ -129,6 +129,7 @@ export const documents = pgTable(
     kind: documentKindEnum("kind").notNull(),
     filename: text("filename").notNull(),
     mime: text("mime").notNull(),
+    sizeBytes: integer("size_bytes").default(0).notNull(),
     storageKey: text("storage_key").notNull(),
     pageCount: integer("page_count"),
     createdAt: timestamp("created_at", { withTimezone: true })

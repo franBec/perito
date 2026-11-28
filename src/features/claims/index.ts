@@ -2,7 +2,17 @@ export type {
   ClaimDetail,
   ClaimDetailClient,
   ClaimDetailPolicy,
+  ClaimDocument,
+  ClaimSummary,
 } from "./application/dto";
+export { createClaimFromPacket } from "./application/use-cases/create-claim-from-packet";
+export { createDemoClaim } from "./application/use-cases/create-demo-claim";
 export { getClaimDetail } from "./application/use-cases/get-claim-detail";
+export { listClaims } from "./application/use-cases/list-claims";
 export { transitionClaim } from "./application/use-cases/transition-claim";
 export type { ClaimState } from "./domain/claim";
+export {
+  MAX_PACKET_FILES,
+  documentKindLabel,
+  type DocumentKind,
+} from "./domain/document";

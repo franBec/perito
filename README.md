@@ -129,11 +129,13 @@ Next.js App Router
 ├── /                  public landing
 ├── /login             Better Auth demo gate
 ├── /dashboard         protected shell
-├── /claims            claim intake and case detail (next)
+├── /claims            claim list and case detail
+├── /claims/new        claim packet intake
 ├── /approvals         human gates
 ├── /evals             eval runs and metrics
 └── /api
     ├── /auth/[...all] Better Auth handler
+    ├── /claims        multipart claim intake
     └── /health        Effect + Postgres health check
 
 Server layer

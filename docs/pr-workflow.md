@@ -36,21 +36,37 @@ pnpm db:test:reset
 pnpm record:flow @flow:auth-login
 ```
 
-The script runs the tagged scenario with video on, converts it to H.264 MP4 and
-writes it to `artifacts/`. `artifacts/` is gitignored.
-
-Attach it with GitHub CLI:
+The script runs the tagged scenarios with video on and writes one H.264 MP4 per
+scenario to `artifacts/`. It slows the browser and holds each Gherkin step so the
+video is readable. Defaults: `PW_SLOWMO=500`, `PW_PACE_MS=1500`. Override for a
+slower pass:
 
 ```bash
-pnpm attach:recording <pr-number> artifacts/_flow_auth-login.mp4
+PW_SLOWMO=700 PW_PACE_MS=2000 pnpm record:flow @flow:claim-intake
 ```
 
-`attach:recording` uses `gh pr comment --attach`. If the installed `gh` predates
-the flag, the script downloads a pinned CLI release to the user cache.
+Output names include the scenario:
+
+```text
+artifacts/_flow_claim-intake-01-advisor-uploads-a-packet-and-keeps-the-documents.mp4
+artifacts/_flow_claim-intake-02-advisor-uploads-an-unsupported-file.mp4
+artifacts/_flow_claim-intake-03-advisor-loads-the-demo-packet.mp4
+```
+
+`artifacts/` is gitignored.
+
+Attach all scenario videos with GitHub CLI:
+
+```bash
+pnpm attach:recording <pr-number> artifacts/_flow_claim-intake-*.mp4
+```
+
+`attach:recording` accepts one or more files and uses `gh pr comment --attach`.
+If the installed `gh` predates the flag, the script downloads a pinned CLI
+release to the user cache.
 
 GitHub supports `mp4`, `mov` and `webm`. Limit: 10MB on a free plan, 100MB on a
-paid plan. H.264 is the most compatible codec. Keep recordings short and do not
-commit them.
+paid plan. H.264 is the most compatible codec. Do not commit recordings.
 
 ## CI gate
 
