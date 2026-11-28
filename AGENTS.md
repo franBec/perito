@@ -16,6 +16,8 @@ Perito is a solo hackathon project for the **FRANK Winter 2026** hackathon, Soft
 
 The demo is synthetic. No real client data, no real insurer connection.
 
+Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a new slice.
+
 ## Current state
 
 Scaffold only. Auth, database, Effect runtime and UI shell work. The claim domain schema, agent pipeline, evals and deployment runbook are next.

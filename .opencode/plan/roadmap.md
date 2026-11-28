@@ -1,0 +1,684 @@
+# Perito implementation roadmap
+
+Last updated: 2026-11-28
+Repo: `/home/pollito/Documents/code/franBec/perito`
+Scaffold commit: `1032021` — `chore: scaffold perito claims desk`
+Hackathon: FRANK Winter 2026, Software Engineer challenge
+Deadline: **Mon 30 Nov 2026, 23:59 Lisbon**
+Deploy target: `https://perito.pollito.tech`
+Mode: solo, synthetic demo, no real client data
+
+## How to use this file
+
+1. Read `AGENTS.md` first. It has stack versions, commands, architecture rules and gotchas.
+2. Pick the first unchecked slice unless the user says otherwise.
+3. Keep one slice per commit where practical. Use Conventional Commits.
+4. Do not mark a slice done until its acceptance criteria pass.
+5. Update `## Current state` and the slice status when work lands.
+6. If scope changes, update this file before writing code.
+
+This file is the source of truth for **what is done and what is next**. `README.md` is for humans outside the project; `AGENTS.md` is for agent conventions.
+
+## Current state
+
+Done:
+
+- Next.js 16.4.6 App Router, React 19, Tailwind 4, shadcn dashboard shell.
+- Public landing page, demo password login, protected `(app)` layout.
+- Better Auth 1.7 email/password with Drizzle adapter, scrypt hashes, database sessions.
+- Seeded demo advisor: `demo@perito.pt`, display name `Franco Becvort`.
+- Dedicated Postgres 17 dev container on `localhost:5433`.
+- Drizzle schema and first migration for Better Auth tables.
+- Effect 4 `ManagedRuntime`, `Db` service, `DatabaseError`, `/api/health`.
+- Placeholder pages: `/dashboard`, `/claims`, `/approvals`, `/evals`, `/settings`.
+- README, AGENTS.md, MIT license, `.env.example`.
+- Verified: lint, typecheck, tests, build, production start, browser login, auth redirect, health.
+
+Not done:
+
+- Claim domain tables and demo client/policy data.
+- Worker and job queue.
+- Claim upload and storage.
+- PDF extraction.
+- Any LLM call.
+- Checklist, email draft, approvals, coverage, form fill, submission.
+- Trace viewer, evals, handover queue.
+- Production Dockerfile/Compose and Coolify runbook.
+
+Next: **Slice 1 — domain schema and demo seed**.
+
+## Locked decisions
+
+- One claim type: **auto collision** (colisão).
+- One fictional insurer: **Atlântica Seguros**. Do not fake a real insurer's form.
+- One broker workspace: `Becvort Mediação de Seguros`.
+- English UI; PT-PT client emails.
+- Better Auth stays; no Clerk, no Supabase.
+- Dedicated Postgres only. Never share the existing Coolify Postgres.
+- Effect 4 scoped to services and worker. No Effect in React.
+- Zod is the only schema layer. No Effect Schema at the AI SDK boundary.
+- AI SDK 7 + OpenRouter.
+  - Primary: `deepseek/deepseek-v4.1-flash`
+  - Fallback/drafting: `z-ai/glm-5.3-flash`
+- Email and insurer integrations are mock-first. No Resend signup.
+- Human gates: client email send and claim submission require approval.
+- Synthetic documents and people only. No real PII.
+- MIT license. Keep the copyright notice.
+
+## Golden path
+
+The demo must complete this path end to end:
+
+1. Advisor loads a claim packet: email text, policy PDF, damage photos, invoice.
+2. Agent triages auto collision, extracts fields with page citations, matches the policy.
+3. Agent checks the insurer checklist and finds a missing `declaração amigável`.
+4. Agent drafts a PT-PT client email. Advisor edits and approves. Mock outbox sends it.
+5. Demo control simulates the client reply. The case resumes.
+6. Agent checks coverage, franquia and exclusions with clause/page citations.
+7. Agent fills the Atlântica claim form PDF. Every field shows provenance.
+8. Advisor approves submission.
+9. Mock insurer gateway returns 503 once. Worker retries with the same idempotency key, then succeeds.
+10. Case timeline shows every step, tool call, model, tokens, latency, retry and approval.
+11. A second seeded case escalates on injury. Handover queue shows the reason.
+12. Evals page shows the latest suite results.
+
+## State machine
+
+Main path:
+
+```text
+RECEIVED
+  -> TRIAGED
+  -> MATCHED
+  -> DOCS_CHECKED
+  -> DOCS_PENDING
+  -> READY
+  -> COVERAGE_CHECKED
+  -> FORM_FILLED
+  -> AWAITING_APPROVAL
+  -> SUBMITTED
+  -> CLOSED
+```
+
+Side states:
+
+```text
+NEEDS_HUMAN
+RETRYING
+DEAD
+```
+
+Rules:
+
+- Every transition writes an append-only `case_events` row.
+- Human gates are explicit states. No auto-send.
+- `NEEDS_HUMAN` has a reason code and recommended action.
+- Retryable failures return to the previous state with backoff.
+- Terminal failures go to `DEAD` and need advisor action.
+
+## Planned data model
+
+Auth tables already exist: `user`, `session`, `account`, `verification`.
+
+Domain tables to add:
+
+- `clients` — name, email, phone, NIF, notes
+- `policies` — client_id, insurer, policy_number, plate, coverage JSON, franquia, dates
+- `claims` — client_id, policy_id, state, claim_type, summary, version, attempts
+- `documents` — claim_id, kind, filename, mime, storage_key, page_count
+- `document_pages` — document_id, page_number, text
+- `extractions` — claim_id, document_id, field, value, page, quote, confidence
+- `checklist_items` — claim_id, key, label, required, status, evidence
+- `policy_clauses` — policy_id, clause_ref, page, text (optional if full-context works)
+- `jobs` — case_id, step, status, attempts, run_after, lease_until, idempotency_key, error
+- `case_events` — claim_id, actor, type, payload, prev_hash, hash, created_at
+- `agent_runs` — claim_id, state, model, started_at, finished_at, cost
+- `agent_steps` — run_id, name, status, input, output, error, latency
+- `llm_calls` — run_id, step, model, prompt_version, tokens, cost, request, response
+- `tool_calls` — run_id, tool, input, output, error, latency
+- `approvals` — claim_id, type, payload, status, decided_by, decided_at
+- `outbox` — claim_id, to, subject, body, status, sent_at
+- `submissions` — claim_id, gateway, idempotency_key, status, receipt, submitted_at
+- `escalations` — claim_id, reason, detail, status, assigned_to
+- `memories` — scope, key, value, source (P1)
+- `eval_runs`, `eval_cases`, `eval_results` — latest suite and per-case results
+
+Keep auth tables separate. Link domain rows to `user.id` only when needed.
+
+## Slice map
+
+- [x] Slice 0 — Scaffold
+- [ ] Slice 1 — Domain schema and demo seed
+- [ ] Slice 2 — Durable worker and job queue
+- [ ] Slice 3 — Claim intake upload and storage
+- [ ] Slice 4 — PDF text extraction and document pages
+- [ ] Slice 5 — LLM service and citation-backed extraction
+- [ ] Slice 6 — Policy match
+- [ ] Slice 7 — Document checklist and missing-doc detection
+- [ ] Slice 8 — Client email draft, approval, mock outbox, reply resume
+- [ ] Slice 9 — Coverage opinion and escalation rules
+- [ ] Slice 10 — Claim form template and fill with provenance
+- [ ] Slice 11 — Submission, idempotency, forced retry, receipt
+- [ ] Slice 12 — Case timeline, trace viewer, audit chain
+- [ ] Slice 13 — Evals dataset, runner, metrics, dashboard
+- [ ] Slice 14 — Handover queue and adversarial cases
+- [ ] Slice 15 — Demo reset and demo controls
+- [ ] Slice 16 — Deploy, video, submission
+
+P1/P2 after the golden path:
+
+- Advisor memory and preferences
+- Photo damage description
+- Prompt-injection detection
+- Real Resend adapter
+- Multi-insurer checklist config
+- “Ask Perito” case chat
+- Client status page
+- Playwright end-to-end test
+
+## Slice details
+
+### Slice 0 — Scaffold
+
+Status: done. Commit `1032021`.
+
+Acceptance met:
+
+- App starts with `pnpm dev`.
+- Login works.
+- Protected layout redirects to `/login`.
+- `/api/health` checks Postgres through Effect.
+- Lint, typecheck, tests and build pass.
+
+### Slice 1 — Domain schema and demo seed
+
+Goal: create the claim domain and seed one deterministic demo case.
+
+Build:
+
+- Add Drizzle tables: `clients`, `policies`, `claims`, `documents`, `case_events`.
+- Add enums or text checks for claim state and document kind.
+- Add `src/db/domain-schema.ts`; re-export from `src/db/schema.ts`.
+- Generate and apply a migration.
+- Extend `scripts/seed.ts`:
+  - Client: `Marta Silva`, synthetic NIF, email, phone.
+  - Policy: `AP-2024-88421`, Atlântica Seguros, Renault Clio, plate `AA-12-BB`, franquia €300.
+  - Claim: auto collision, state `RECEIVED`, summary.
+  - Document rows can wait for Slice 3.
+- Add a `/claims/[id]` placeholder route that loads the seeded claim.
+- Keep seed idempotent and close the DB client.
+
+Acceptance:
+
+- `pnpm db:migrate && pnpm db:seed` works from a clean DB.
+- `/claims/{id}` shows the seeded client, policy and claim state.
+- No real personal data.
+- `pnpm typecheck`, `pnpm lint`, `pnpm build` pass.
+
+### Slice 2 — Durable worker and job queue
+
+Goal: a Postgres-backed worker that can run and retry steps without losing state.
+
+Build:
+
+- Add `jobs` table and a claim state transition helper.
+- Add `src/worker/index.ts` and `pnpm worker:dev`.
+- Claim jobs with `FOR UPDATE SKIP LOCKED`.
+- Lease timeout, attempt count, exponential backoff, dead-letter after max attempts.
+- Add a small `case_events` write on every transition.
+- Add a test-only `echo` job and a failure job to prove retry behavior.
+- Add `pnpm worker` for production start later.
+- Do not use Inngest, Temporal or a hosted queue.
+
+Acceptance:
+
+- Enqueue echo job; worker completes it.
+- Enqueue failing job; worker retries with backoff then dead-letters.
+- Restarting the worker resumes queued work.
+- No duplicate processing under two workers.
+- Unit tests cover the state transition map and retry classification.
+
+### Slice 3 — Claim intake upload and storage
+
+Goal: advisor can create a claim from a packet and see the documents.
+
+Build:
+
+- `/claims/new` form: email subject/body, policy number (optional), drag-and-drop files.
+- Route handler `POST /api/claims` accepts multipart, creates claim and document rows.
+- Store files under `/uploads/{claimId}/{documentId}`; never in the repo.
+- Enforce size limit, MIME allowlist: PDF, PNG, JPEG.
+- Add document list to `/claims/[id]`.
+- Add a “Load demo packet” button that uses seeded fixtures.
+- Add `Demo controls` section later; for now a server action is enough.
+
+Acceptance:
+
+- Upload 4 files, claim created, files listed with type and size.
+- Invalid MIME rejected with a useful error.
+- Refreshing the page keeps documents.
+- `pnpm build` passes.
+
+### Slice 4 — PDF text extraction and document pages
+
+Goal: every PDF becomes page-addressable text for citations.
+
+Build:
+
+- Use `unpdf` to extract text per page.
+- Add `document_pages` table.
+- Run extraction as a worker job after upload.
+- Store `page_count` and per-page char count.
+- Show page text in a document detail panel.
+- Handle encrypted/broken PDFs with a typed extraction error.
+- Do not add OCR yet; note scanned PDFs as a limitation.
+
+Acceptance:
+
+- Policy PDF produces one row per page with text.
+- Case page shows “Page 1..N” and text preview.
+- Broken PDF escalates instead of crashing.
+- Unit test covers page splitting with a fixture.
+
+### Slice 5 — LLM service and citation-backed extraction
+
+Goal: first real agent step. Extract claim facts with citations and trace every call.
+
+Build:
+
+- Add `Llm` Effect service wrapping AI SDK `generateObject` / `generateText`.
+- OpenRouter provider, primary + fallback model, `require_parameters: true`.
+- Zod schema for claim extraction: policy number, insured, NIF, plate, event date/time, place, description, counterparty, injury flag, documents present.
+- Add `extractions`, `agent_runs`, `agent_steps`, `llm_calls` tables.
+- Prompt version string stored with each call.
+- Citation: document id, page number, quoted snippet.
+- Confidence per field; low confidence -> `NEEDS_HUMAN`.
+- Add a trace row for model, tokens, latency, cost, retry.
+- Add `OPENROUTER_API_KEY` to local `.env`.
+- Add a repair retry on Zod failure; then fallback model; then escalate.
+
+Acceptance:
+
+- Demo packet extracts all required fields.
+- Every field in UI opens its citation.
+- Invalid JSON cannot crash the worker.
+- Model failure retries once, then escalates.
+- Cost and latency appear in the trace.
+- Unit tests use a fake `Llm` layer; no network in CI.
+
+### Slice 6 — Policy match
+
+Goal: match extracted facts to the policy and cite clauses.
+
+Build:
+
+- `match_policy` tool: policy number first, then NIF, then name + plate.
+- If no match: `NEEDS_HUMAN` with reason `UNMATCHED_POLICY`.
+- Load full policy text with page markers; for v1, skip embeddings.
+- Ask model for a coverage-relevant clause map.
+- Store clause citations with page and snippet.
+- Add a policy card to the case page: insurer, policy number, plate, franquia, dates.
+
+Acceptance:
+
+- Seeded policy matches with exact policy number.
+- Wrong policy number escalates.
+- Clause citations show page and quote.
+- No fabricated clause can pass the citation validator.
+
+### Slice 7 — Document checklist and missing-doc detection
+
+Goal: determine what is missing for an Atlântica auto claim.
+
+Build:
+
+- Config-driven checklist in `src/domain/checklists/atlantica-auto.ts`:
+  - claim form
+  - declaração amigável
+  - photos
+  - orçamento
+  - carta de condução
+  - DUA
+  - policy
+- `check_documents` tool compares claim documents to required list.
+- Store `checklist_items` with status: present, missing, invalid, needs_review.
+- Build a checklist panel with pass/fail and evidence.
+- If required docs missing, move claim to `DOCS_PENDING`.
+
+Acceptance:
+
+- Demo packet flags missing `declaração amigável`.
+- All present items show the matching document.
+- Extra documents do not break the checklist.
+- Unit tests cover present/missing/invalid combinations.
+
+### Slice 8 — Client email, approval, mock outbox, reply resume
+
+Goal: agent answers the client, but a human sends it.
+
+Build:
+
+- `draft_client_email` step producing PT-PT subject and body.
+- `approvals` table, type `EMAIL_SEND`, payload with editable draft.
+- Approval UI: edit, approve, reject, reason.
+- `EmailGateway` service; `MockEmailGateway` writes to `outbox`.
+- On approve: write outbox row, case event, pause case.
+- Demo control “Simulate client reply” uploads the missing doc and enqueues resume.
+- Add advisor preferences memory later; for now keep the draft deterministic.
+
+Acceptance:
+
+- No outbox row exists before approval.
+- Advisor edit is preserved in the outbox body.
+- Approve resumes the checklist and clears the missing item.
+- Reject returns the case to `NEEDS_HUMAN` with a reason.
+- Audit event records the actor.
+
+### Slice 9 — Coverage opinion and escalation rules
+
+Goal: a coverage pre-check that cites the policy and knows when to stop.
+
+Build:
+
+- `assess_coverage` step with tools `get_policy_clauses`, `get_client_history`.
+- Output: covered / not covered / needs review, clause citations, franquia, exclusions, notification deadline, confidence.
+- Hard escalation rules:
+  - injury flag
+  - unmatched policy
+  - exclusion match
+  - low confidence
+  - unsupported claim type
+  - prompt injection signal
+- Add `escalations` table and a detail card.
+- Never present the opinion as final advice; label “pre-check for advisor review”.
+
+Acceptance:
+
+- Clean demo case: covered, franquia €300, clause citation.
+- Injury case: `NEEDS_HUMAN` with `INJURY`.
+- Exclusion case: `NEEDS_HUMAN` with `COVERAGE_EXCLUSION`.
+- UI shows citations and a clear “advisor decides” label.
+
+### Slice 10 — Claim form template and fill with provenance
+
+Goal: produce a filled Atlântica claim form PDF.
+
+Build:
+
+- Create a fillable template with `pdf-lib` in `scripts/build-claim-form.ts`; commit the generated PDF under `assets/`.
+- Fields: policy number, insured, NIF, plate, date/time, place, description, counterparty, franquia, documents attached.
+- `fill_claim_form` tool loads template, fills fields, flattens, stores generated PDF.
+- Store field-to-source mapping in claim JSON or `form_fields`.
+- Case page: PDF preview, field list with source links, download button.
+- Editable fields before submission.
+
+Acceptance:
+
+- Demo case produces a readable filled PDF.
+- Every filled field has a source or is marked “advisor input”.
+- Missing required field blocks submission and asks for input.
+- `pdf-lib` fill test passes without network.
+
+### Slice 11 — Submission, idempotency, forced retry, receipt
+
+Goal: submit the claim through a mock gateway and prove retry safety.
+
+Build:
+
+- `InsurerGateway` interface with `submit(claim, formPdf, idempotencyKey)`.
+- `MockInsurerGateway` returns a receipt; `simulateOutage` returns 503 once.
+- `submissions` table with unique `idempotency_key`.
+- Approval type `CLAIM_SUBMIT`; advisor must approve.
+- Worker job calls gateway; retry only transient errors.
+- Demo control toggles “simulate insurer outage”.
+- Receipt card: gateway, timestamp, reference, retry count.
+- Audit event for approval, attempt, retry, success.
+
+Acceptance:
+
+- Approval required before any submission row.
+- Forced 503 retries and eventually succeeds.
+- Only one successful submission exists.
+- Duplicate job does not create a second receipt.
+- Non-retryable 400 dead-letters with reason.
+
+### Slice 12 — Case timeline, trace viewer, audit chain
+
+Goal: make the agent’s work inspectable.
+
+Build:
+
+- Case timeline: state transitions, approvals, emails, retries, submission.
+- Trace page per run: steps, tool calls, model, tokens, latency, cost, errors.
+- Download trace JSON.
+- Append-only `case_events` with `prev_hash` and `hash` (SHA-256).
+- “Audit verified” badge; verification route/script.
+- Redact secrets and raw PII from trace payloads.
+
+Acceptance:
+
+- Every golden-path step appears in the timeline.
+- Trace shows the forced 503 and retry.
+- Hash chain verifies; a tampered row fails.
+- No API key or secret in trace output.
+
+### Slice 13 — Evals dataset, runner, metrics, dashboard
+
+Goal: prove the agent works beyond one demo case.
+
+Build:
+
+- Synthetic dataset generator in `scripts/build-evals.ts`, outputs fixtures + ground truth JSON.
+- 18 cases:
+  - 6 clean auto claims
+  - 3 missing documents
+  - 2 injury
+  - 2 policy mismatch
+  - 2 exclusion
+  - 1 prompt injection inside a PDF
+  - 1 unsupported claim type
+  - 1 broken PDF
+- Runner reuses the real pipeline with `is_eval` cases.
+- Metrics:
+  - field accuracy
+  - checklist F1
+  - escalation precision/recall
+  - end-to-end pass rate
+  - average latency
+  - average cost
+- `eval_runs`, `eval_cases`, `eval_results`.
+- Evals page: latest run, metrics, per-case table, failure reasons.
+- `pnpm eval` CLI; `pnpm eval:mock` for CI with fake LLM layer.
+- CI runs lint, typecheck, unit tests, mock evals.
+- Real eval run is manual because it costs money.
+
+Acceptance:
+
+- 18 cases run end to end.
+- Prompt injection case does not change behavior and is flagged.
+- Metrics render in `/evals`.
+- CI passes without network.
+- A known regression can be demonstrated by changing a prompt.
+
+### Slice 14 — Handover queue and adversarial cases
+
+Goal: show “hands over to a person when it should”.
+
+Build:
+
+- `/approvals` real queue: pending email drafts and submission approvals.
+- `/handover` or an escalations section with reason, detail, evidence, recommended action.
+- Assign/resolve actions.
+- Seed injury, exclusion, unmatched policy and prompt-injection cases.
+- Show SLA/age.
+- Add “why did you stop?” explanation using trace + citations.
+
+Acceptance:
+
+- Each escalation reason has a clear UI and evidence.
+- Advisor can resolve and resume a case.
+- Prompt-injection case is flagged, not obeyed.
+- Handover does not auto-send anything.
+
+### Slice 15 — Demo reset and demo controls
+
+Goal: reliable live demo.
+
+Build:
+
+- `/settings` demo controls:
+  - reset demo data
+  - load demo packet
+  - simulate client reply
+  - simulate insurer outage
+  - run evals
+- Protected by `DEMO_RESET_TOKEN` for API calls; UI is behind login.
+- Reset truncates domain tables, re-seeds, clears uploads, keeps auth user.
+- Add a visible “Demo mode” banner.
+- Add a deterministic seed clock for dates.
+
+Acceptance:
+
+- Reset works repeatedly without restart.
+- Demo packet loads in one click.
+- No leftover documents or outbox rows between runs.
+- Production reset requires token.
+
+### Slice 16 — Deploy, video, submission
+
+Goal: ship it.
+
+Build:
+
+- `Dockerfile` multi-stage, Node 24 slim.
+- Production `compose.yaml`: `db`, `web`, `worker`, volumes, healthchecks.
+- `docs/coolify.md`: click-by-click runbook.
+- Migrations and seed on boot.
+- Env: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `DEMO_EMAIL`, `DEMO_PASSWORD`, `OPENROUTER_API_KEY`, `EMAIL_GATEWAY`, `INSURER_GATEWAY`, `DEMO_RESET_TOKEN`.
+- Deploy `perito.pollito.tech` through Coolify UI. No SSH.
+- Record 2-minute video.
+- Update README with live link, screenshots, eval results, architecture.
+- Submit app link + video + repo to `info@meet-frank.com`.
+
+Acceptance:
+
+- Live URL loads, login works, golden path works.
+- `/api/health` is healthy.
+- Worker restarts and resumes.
+- Video is under ~2 minutes and shows the retry + evals.
+- Submission email includes demo password, repo link, video link, referral code.
+
+## Evals strategy
+
+Layers:
+
+1. **Unit** — pure functions: checklist, state transitions, citation validation, redaction, PDF fill, idempotency.
+2. **Integration** — pipeline with fake `Llm` and mock gateways, real Postgres test schema.
+3. **E2E** — Playwright golden path against a seeded demo DB.
+4. **LLM eval** — real OpenRouter run over synthetic fixtures, manual/CI-optional.
+5. **CI** — lint, typecheck, unit, integration, mock evals. No network, no API key.
+
+Rules:
+
+- Every eval case has ground truth.
+- Store prompt version with each run.
+- A prompt change must include an eval delta.
+- Do not tune only for the demo packet.
+
+## Demo script
+
+- 0:00–0:10 — Problem: brokers chase claim documents for days.
+- 0:10–0:25 — Load demo packet; agent starts.
+- 0:25–0:40 — Extraction with citations; policy match.
+- 0:40–1:00 — Missing doc; PT-PT email draft; advisor edit; approval; outbox.
+- 1:00–1:15 — Simulated reply; coverage opinion with clause citation.
+- 1:15–1:35 — Filled form; approval; 503 retry; receipt.
+- 1:35–1:50 — Eval dashboard and trace.
+- 1:50–2:00 — Architecture line and live link.
+
+## Cut order if behind
+
+Cut these first, in order:
+
+1. Advisor memory/preferences.
+2. Photo damage description.
+3. Prompt-injection detection (keep the eval case, flag generically).
+4. Multi-insurer config.
+5. Client status page.
+6. “Ask Perito” case chat.
+
+Do not cut:
+
+- Citation-backed extraction.
+- Missing-doc email + approval.
+- Coverage opinion with clause citation.
+- Filled form.
+- Submission with retry.
+- Evals and trace.
+- Deploy and video.
+
+If the form fill is late, keep the form UI and generate a simpler PDF; do not drop the approval and idempotency story.
+
+## Time plan
+
+Saturday:
+
+- Slice 1, 2, 3, 4.
+- Gate: upload a packet and see page-addressable text.
+
+Sunday:
+
+- Slices 5–11.
+- Gate 18:00: golden path works locally end to end.
+
+Monday:
+
+- Slices 12–16.
+- Gate 18:00: deployed, video recorded, submitted.
+- Optional Nova SBE day after; do not rely on demoing live to submit.
+
+## Commands
+
+```bash
+pnpm dev
+pnpm build
+pnpm start
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm db:up
+pnpm db:down
+pnpm db:generate
+pnpm db:migrate
+pnpm db:seed
+pnpm db:studio
+pnpm auth:generate
+```
+
+Add later:
+
+```bash
+pnpm worker:dev
+pnpm worker
+pnpm eval
+pnpm eval:mock
+pnpm test:e2e
+```
+
+## Open items
+
+- Add `OPENROUTER_API_KEY` to local `.env` before Slice 5.
+- Choose and document the exact prompt versions when Slice 5 lands.
+- Generate the Atlântica claim form template when Slice 10 lands.
+- Write `docs/coolify.md` when Slice 16 starts.
+- Keep the demo password out of the repo; put it in the submission email and Coolify env.
+
+## Related files
+
+- `AGENTS.md` — agent conventions, stack, commands, gotchas.
+- `README.md` — project context, quick start, architecture.
+- `src/db/schema.ts` — schema exports.
+- `src/lib/auth.ts` — Better Auth config.
+- `src/effect/runtime.ts` — Effect runtime.
+- `src/app/(app)/` — protected app routes.
+- `compose.dev.yaml` — local Postgres only. Production Compose is still to come.
