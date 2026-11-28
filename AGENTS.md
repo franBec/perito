@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold plus engineering guardrails. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness and CI gate work. The claim domain schema, agent pipeline, evals and deployment runbook are next.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate and the claim detail read path work. The worker, intake pipeline, evals and deployment runbook are next.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -137,9 +137,9 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 ## Effect notes
 
 - Effect 4 uses `Context.Service`, not `Context.Tag`.
-- `runEffect` is the low-level boundary helper. Server actions call `runAction`; route handlers wrap with `routeHandler`. Do not call `runEffect` from React components or server action files.
+- `runEffect` is the low-level boundary helper. Server actions call `runAction`; server components read through `runQuery`; route handlers wrap with `routeHandler`. Do not call `runEffect` from React components, server action files or pages.
 - `AppError` lives in `src/lib/errors.ts`. The transport mapper lives in `src/lib/error-shape.ts`. Do not create a second error taxonomy.
-- Call `redirect()` and `notFound()` outside `runAction`/`routeHandler` blocks. They throw framework control flow.
+- Call `redirect()` and `notFound()` outside `runAction`/`runQuery`/`routeHandler` blocks. They throw framework control flow.
 - `Db` is a `Context.Service` wrapping the Drizzle instance and the `postgres` client. Only adapters, auth and the health probe import it.
 - Use `Effect.retry` with `Schedule.exponential`, `Effect.timeout`, and typed errors that distinguish retryable from terminal failures.
 - Tests should use `@effect/vitest` for pure Effect programs. Do not mock repositories; BDD covers the integration.
@@ -174,9 +174,11 @@ Upload packet → triage → extract with citations → match policy → checkli
 
 A second seeded case escalates on injury.
 
-## Planned data model
+## Data model
 
-Domain tables: `clients`, `policies`, `claims`, `documents`, `extractions`, `checklist_items`, `policy_clauses`, `agent_runs`, `agent_steps`, `llm_calls`, `tool_calls`, `approvals`, `outbox`, `submissions`, `escalations`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
+Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `case_events`.
+
+Planned domain tables: `extractions`, `checklist_items`, `policy_clauses`, `agent_runs`, `agent_steps`, `llm_calls`, `tool_calls`, `approvals`, `outbox`, `submissions`, `escalations`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
 
 Keep auth tables separate from domain tables. Link domain data to `user.id` from Better Auth when needed.
 

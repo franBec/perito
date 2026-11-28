@@ -35,10 +35,13 @@ Done:
 - Verified: lint, typecheck, tests, build, production start, browser login, auth redirect, health.
 - Engineering guardrails: hexagonal layer rules, boundary error contract, `dependency-cruiser`, policy tests, Playwright BDD harness, CI gate, protected `main`.
 - Production Dockerfile, `docker-compose.yml` (db + web), migration/seed entrypoint, Coolify runbook, CI deploy trigger and production smoke template.
+- Claim domain schema and migration: `clients`, `policies`, `claims`, `documents`, `case_events`.
+- Deterministic demo seed for Marta Silva, policy `AP-2024-88421`, plate `AA-12-BB`, shared by local and production seeds.
+- `/claims/[id]` read path through the claims feature module, Drizzle repository and `runQuery` boundary.
+- BDD flow `@flow:claim-detail` and production `@smoke` coverage.
 
 Not done:
 
-- Claim domain tables and demo client/policy data.
 - Worker and job queue.
 - Claim upload and storage.
 - PDF extraction.
@@ -47,7 +50,7 @@ Not done:
 - Trace viewer, evals, handover queue.
 - Live Coolify deployment verification and submission video.
 
-Next: **Slice 1 — domain schema and demo seed**.
+Next: **Slice 2 — Durable worker and job queue**.
 
 ## Locked decisions
 
@@ -151,7 +154,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 
 - [x] Slice 0 — Scaffold
 - [x] Slice 0.5 — Engineering guardrails
-- [ ] Slice 1 — Domain schema and demo seed
+- [x] Slice 1 — Domain schema and demo seed
 - [ ] Slice 2 — Durable worker and job queue
 - [ ] Slice 3 — Claim intake upload and storage
 - [ ] Slice 4 — PDF text extraction and document pages
@@ -217,6 +220,8 @@ Acceptance met:
 
 ### Slice 1 — Domain schema and demo seed
 
+Status: done. Migration `drizzle/0001_orange_famine.sql`.
+
 Goal: create the claim domain and seed one deterministic demo case.
 
 Build:
@@ -239,6 +244,8 @@ Acceptance:
 - `/claims/{id}` shows the seeded client, policy and claim state.
 - No real personal data.
 - `pnpm typecheck`, `pnpm lint`, `pnpm build` pass.
+
+Acceptance met: `pnpm verify`, `pnpm test:bdd`, `pnpm build`, clean test DB seed and production seed all pass.
 
 ### Slice 2 — Durable worker and job queue
 

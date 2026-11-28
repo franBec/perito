@@ -60,8 +60,9 @@ rejected.
 It reads `lib/env` and selects mock or live layers. `src/effect/runtime.ts`
 builds the `ManagedRuntime` from that layer.
 
-Server actions and route handlers call `runAction` or `routeHandler`. Use cases
-return `Effect<A, AppError, ...>` and never import Next.js.
+Server actions call `runAction`, server components call `runQuery`, and route
+handlers call `routeHandler`. Use cases return `Effect<A, AppError, ...>` and
+never import Next.js.
 
 ## Errors
 

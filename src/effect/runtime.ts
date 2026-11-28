@@ -1,6 +1,8 @@
-import { ManagedRuntime } from "effect";
+import { Layer, ManagedRuntime } from "effect";
 
 import { AppLayer } from "@/composition/app-layer";
+
+export type AppServices = Layer.Success<typeof AppLayer>;
 
 export const runtime = ManagedRuntime.make(AppLayer);
 

@@ -2,6 +2,10 @@ import "server-only";
 
 import { Layer } from "effect";
 
+import { ClaimsRepositoryLive } from "@/adapters/persistence/claims-repository";
 import { DbLive } from "@/effect/services/db";
 
-export const AppLayer = Layer.mergeAll(DbLive);
+export const AppLayer = Layer.mergeAll(
+  DbLive,
+  ClaimsRepositoryLive.pipe(Layer.provide(DbLive)),
+);
