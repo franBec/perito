@@ -56,7 +56,7 @@ pnpm verify
 
 ```bash
 pnpm record:flow @flow:auth-login
-pnpm attach:recording <pr-number> artifacts/_flow_auth-login.mp4
+pnpm attach:recording <pr-number> artifacts/_flow_auth-login-*.mp4
 ```
 
 ## Checklist

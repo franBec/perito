@@ -233,6 +233,7 @@ GitHub secrets: `COOLIFY_HOST`, `COOLIFY_DEPLOY_UUID`, `COOLIFY_API_TOKEN`,
 - E2E runs on port `3100` against `perito_e2e`, never the dev database.
 - `scripts/db-test-reset.ts` refuses a database name that does not end in `_test` or `_e2e`.
 - Third parties are adapters selected by env: mock email, mock insurer, fixture LLM.
+- `pnpm record:flow @flow:<name>` writes one MP4 per scenario. `PW_SLOWMO` (default 500) and `PW_PACE_MS` (default 1500) control recording pace only.
 - Unit tests are for pure logic and adapters that cannot be reached through the browser.
 
 ## PR workflow

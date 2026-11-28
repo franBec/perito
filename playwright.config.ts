@@ -22,6 +22,8 @@ const chromePath =
   "/etc/profiles/per-user/pollito/bin/google-chrome";
 const executablePath =
   !isCi && existsSync(chromePath) ? chromePath : undefined;
+const slowMo = Number(process.env.PW_SLOWMO ?? 0);
+const timeout = Number(process.env.PW_TIMEOUT ?? 30_000);
 
 export default defineConfig({
   testDir,
@@ -30,7 +32,7 @@ export default defineConfig({
   workers: 1,
   forbidOnly: isCi,
   retries: isCi ? 1 : 0,
-  timeout: 30_000,
+  timeout: Number.isFinite(timeout) && timeout > 0 ? timeout : 30_000,
   reporter: isCi
     ? [["github"], ["html", { open: "never" }]]
     : [["list"], ["html", { open: "never" }]],
@@ -45,9 +47,10 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
-        ...(executablePath
-          ? { launchOptions: { executablePath } }
-          : {}),
+        launchOptions: {
+          ...(executablePath ? { executablePath } : {}),
+          ...(Number.isFinite(slowMo) && slowMo > 0 ? { slowMo } : {}),
+        },
       },
     },
   ],
