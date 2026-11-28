@@ -35,7 +35,7 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/perito/gh-$version"
 bin="$cache/bin/gh"
 
 if [[ ! -x "$bin" ]]; then
-  mkdir -p "$cache"
+  mkdir -p "$cache/bin"
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
 
