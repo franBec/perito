@@ -42,9 +42,11 @@ writes it to `artifacts/`. `artifacts/` is gitignored.
 Attach it with GitHub CLI:
 
 ```bash
-gh pr create --title "..." --body-file .github/pull_request_template.md \
-  --attach artifacts/_flow_auth-login.mp4
+pnpm attach:recording <pr-number> artifacts/_flow_auth-login.mp4
 ```
+
+`attach:recording` uses `gh pr comment --attach`. If the installed `gh` predates
+the flag, the script downloads a pinned CLI release to the user cache.
 
 GitHub supports `mp4`, `mov` and `webm`. Limit: 10MB on a free plan, 100MB on a
 paid plan. H.264 is the most compatible codec. Keep recordings short and do not

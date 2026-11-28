@@ -29,7 +29,8 @@
     "auth:generate": "auth generate --config src/lib/auth.ts --output src/db/auth-schema.ts --adapter drizzle --dialect postgresql -y",
     "feature:branch": "bash scripts/feature-branch.sh",
     "fix:branch": "bash scripts/fix-branch.sh",
-    "record:flow": "bash scripts/record-flow.sh"
+    "record:flow": "bash scripts/record-flow.sh",
+    "attach:recording": "bash scripts/attach-recording.sh"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.28",
