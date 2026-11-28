@@ -98,18 +98,19 @@ Never commit `.env`. `.env.example` is committed.
    - `src/features/<feature>/application` — use cases, ports, DTOs. No Next, React, Drizzle or DB.
    - `src/features/<feature>/ui` — feature components. No adapters, DB or Drizzle.
    - `src/features/<feature>/index.ts` — public API. DTOs and use cases only.
-   - `src/adapters/*` — Drizzle repositories and third-party gateways.
+   - `src/features/<feature>/adapters` — Drizzle repositories and third-party gateways. No React, Next or `app`.
    - `src/composition/app-layer.ts` — the only file that binds ports to adapters.
    - `src/effect/runtime.ts` — `ManagedRuntime` and `runEffect`.
-   - `src/effect/services/*` — `Db`, `Llm`, `Storage`, `Email`, `Insurer`, `Clock`, `Logger`.
+   - `src/effect/services/*` — shared infrastructure services: `Db`, `Clock`, `Logger`.
    - `src/db/*` — Drizzle schema and client only.
+   - Cross-feature integrations (LLM, email, insurer, storage) are their own `src/features/<capability>` slices with their own ports and adapters. Do not create a global `src/adapters` ring.
 5. **Auth stays outside Effect.** Read the Better Auth session in server components/actions, pass plain data into Effects.
 6. **Human gates are states.** Sending a client email and submitting a claim require approval. Never auto-send.
 7. **Idempotency.** Every outbound effect has an idempotency key. Retries must not duplicate a submission.
 8. **No PII in prompts.** Redact NIF, phone, email and plate before model calls; restore after. Use synthetic data in the demo.
 9. **Citations required.** Any coverage answer must cite a policy clause and page. Low confidence escalates.
 10. **Shadcn imports use `cn` from the `cn` package.** UI components in `src/components/ui` import `cn` from `"cn"`; do not churn them to `@/lib/utils`.
-11. **The DB schema never reaches the UI.** Drizzle types and row shapes stay in `src/db` and `src/adapters`. UI receives DTOs from `application/dto.ts`.
+11. **The DB schema never reaches the UI.** Drizzle types and row shapes stay in `src/db` and feature adapters. UI receives DTOs from `application/dto.ts`.
 12. **Errors are mapped at the boundary.** Server actions return `ActionResult<T>`. Route handlers return RFC 9457 `application/problem+json`. UI receives `AppErrorShape`. Never leak a cause, stack or database message.
 
 Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.md`.

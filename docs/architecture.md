@@ -16,17 +16,13 @@ src/
         ports/                 Repository and gateway interfaces
         use-cases/             Effect programs
         dto.ts                 Serializable read models for the UI
+      adapters/                Drizzle repositories and third-party gateways
+        persistence/
       ui/                      Feature components
       index.ts                 Public API: DTOs and use cases only
-  adapters/
-    persistence/               Drizzle repository implementations
-    llm/                       Live and fixture model adapters
-    email/                     Mock and real email adapters
-    insurer/                   Mock insurer gateway
-    storage/                   Local disk adapter
   effect/
     runtime.ts                 ManagedRuntime and runEffect
-    services/                  Db, Clock, Logger and shared gateway ports
+    services/                  Db, Clock, Logger shared infrastructure services
   composition/
     app-layer.ts               Selects adapters by environment
   db/
@@ -36,15 +32,19 @@ src/
   lib/                         Auth, session, env, errors, boundary wrappers
 ```
 
+Integrations that span features (LLM, email, insurer, storage) are their own
+`features/<capability>` slices with their own domain, ports, use cases and
+adapters. Do not create a global `src/adapters` ring.
+
 ## Dependency rules
 
 | From | May depend on | Must not depend on |
 | --- | --- | --- |
 | `features/*/domain` | Zod, own domain | React, Next, Effect, Drizzle, DB, adapters |
 | `features/*/application` | domain, Effect, ports | React, Next, Drizzle, DB, adapters |
+| `features/*/adapters` | own ports, domain, DTOs, Drizzle, SDKs, `src/db`, `src/effect/services` | React, Next, `app`, other feature internals |
 | `features/*/ui` | feature public API, shared UI, React | DB, Drizzle, adapters |
 | `app` | feature public API, boundary wrappers, shared UI | DB, Drizzle, adapters |
-| `adapters/*` | ports, domain, Drizzle, SDKs | React, Next, `app` |
 | `composition` | everything | nothing above it |
 | `db` | Drizzle, `lib/env` | features, app, components |
 | `effect` | shared services | features, adapters |
@@ -56,9 +56,9 @@ rejected.
 
 ## Composition
 
-`src/composition/app-layer.ts` is the only file that binds ports to adapters.
-It reads `lib/env` and selects mock or live layers. `src/effect/runtime.ts`
-builds the `ManagedRuntime` from that layer.
+`src/composition/app-layer.ts` is the only file that binds ports to adapters,
+including feature-local adapters. It reads `lib/env` and selects mock or live
+layers. `src/effect/runtime.ts` builds the `ManagedRuntime` from that layer.
 
 Server actions call `runAction`, server components call `runQuery`, and route
 handlers call `routeHandler`. Use cases return `Effect<A, AppError, ...>` and
@@ -87,10 +87,10 @@ Log the cause with `lib/logger`.
 
 Drizzle is a query builder, not a repository. Each aggregate has a small
 repository interface in `application/ports` and a Drizzle implementation in
-`adapters/persistence`.
+`features/<feature>/adapters/persistence`.
 
 Repositories map rows to domain objects or DTOs. `$inferSelect` and
-`InferSelectModel` stay inside `src/db` and `src/adapters`.
+`InferSelectModel` stay inside `src/db` and feature adapters.
 
 Auth is the sanctioned exception: `src/lib/auth.ts` passes the Drizzle instance
 to Better Auth.
@@ -106,15 +106,15 @@ No service tests with mocked repositories. BDD covers use cases through the
 real database. Unit tests are for pure logic and adapters.
 
 E2E uses a separate `perito_e2e` database on port `5433`. The reset script
-refuses a name that does not end in `_test` or `_e2e`. Third parties are
-adapters selected by environment: mock email, mock insurer, fixture LLM.
+refuses a name that does not end in `_test` or `_e2e`. Feature adapters are
+selected by environment: mock email, mock insurer, fixture LLM.
 
 ## Adding a feature
 
 1. Write the Gherkin scenario in `e2e/features`.
 2. Add domain types and rules.
 3. Add ports and use cases in `application`.
-4. Add the adapter in `adapters`.
+4. Add the adapter in `features/<feature>/adapters`.
 5. Wire the layer in `composition`.
 6. Add DTOs and the feature `index.ts`.
 7. Build the page or action in `app`.

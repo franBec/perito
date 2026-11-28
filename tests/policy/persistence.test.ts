@@ -9,14 +9,16 @@ const DB_IMPORT_ALLOWLIST = new Set([
   "src/effect/services/db.ts",
 ]);
 
-const ROW_TYPE_ALLOWLIST = /^src\/(db|adapters)\//;
+const FEATURE_ADAPTERS = /^src\/features\/[^/]+\/adapters\//;
+
+const ROW_TYPE_ALLOWLIST = /^src\/(db|features\/[^/]+\/adapters)\//;
 
 describe("persistence boundary", () => {
   it("keeps db imports out of delivery and feature code", () => {
     const offenders = sourceFiles().filter((file) => {
       if (
         file.startsWith("src/db/") ||
-        file.startsWith("src/adapters/") ||
+        FEATURE_ADAPTERS.test(file) ||
         DB_IMPORT_ALLOWLIST.has(file)
       ) {
         return false;
