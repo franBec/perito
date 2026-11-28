@@ -39,6 +39,7 @@ Scaffold plus engineering guardrails. What works today:
 - Standard error boundary: `ActionResult` for actions, RFC 9457 problem responses for routes.
 - Hexagonal layer rules enforced by `dependency-cruiser` and policy tests.
 - Playwright + `playwright-bdd` login flow and GitHub Actions `ci-gate`.
+- Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, prepared for PT-PT client communications.
 
 Next: claim domain schema, PDF ingestion, extraction with citations, checklist, approvals, coverage check, form fill, submission, traces and evals.
@@ -56,8 +57,7 @@ Next: claim domain schema, PDF ingestion, extraction with citations, checklist, 
   - Fallback/drafting: `z-ai/glm-5.3-flash`
 - **Documents**: `unpdf` for PDF text, `pdf-lib` for form filling
 - **Tests**: Vitest 5, `@effect/vitest`, Playwright 1.65 + `playwright-bdd`
-- **Tests**: Vitest 5, `@effect/vitest`
-- **Deploy**: Docker Compose, Coolify, `perito.pollito.tech`
+- **Deploy**: Docker, Docker Compose, Coolify, GitHub Actions
 
 ## Quick start
 
@@ -92,6 +92,7 @@ pnpm test         # unit + architecture policy
 pnpm test:unit
 pnpm test:arch
 pnpm test:bdd     # Playwright BDD on port 3100
+pnpm test:bdd:prod # production smoke against PW_BASE_URL
 pnpm verify       # lint + typegen + typecheck + arch + unit
 pnpm verify:full  # verify + build + test DB reset + BDD
 pnpm db:up        # start local Postgres on :5433
@@ -108,6 +109,7 @@ pnpm record:flow @flow:name
 ```
 
 Architecture and workflow: `docs/architecture.md` and `docs/pr-workflow.md`.
+Deployment: `docs/coolify.md`.
 
 ## Workflow
 
@@ -198,13 +200,16 @@ Metrics: field accuracy, checklist F1, escalation precision/recall, end-to-end p
 
 Target: Coolify on the existing VPS, domain `perito.pollito.tech`.
 
-Planned Compose services:
+Compose services:
 
 - `db` — dedicated Postgres 17, private network, own volume
 - `web` — Next.js, port 3000
-- `worker` — Effect worker, no public port
+- `worker` — Effect worker, no public port (Slice 2)
 
-The deploy runbook will live in `docs/coolify.md`. No SSH is required; deployment goes through the Coolify UI.
+The runbook lives in `docs/coolify.md`. Docker builds the Next standalone image;
+the entrypoint runs migrations and the demo seed. GitHub Actions triggers
+Coolify after `ci-gate`, then runs a production smoke. Coolify auto-deploy
+stays off. No SSH is required.
 
 ## License
 

@@ -13,7 +13,8 @@ const testDir = defineBddConfig({
 
 const isCi = Boolean(process.env.CI);
 const port = 3100;
-const baseURL = `http://localhost:${port}`;
+const remoteBaseUrl = process.env.PW_BASE_URL;
+const baseURL = remoteBaseUrl ?? `http://localhost:${port}`;
 const databaseUrl =
   process.env.DATABASE_URL_TEST ?? process.env.DATABASE_URL ?? "";
 const chromePath =
@@ -50,18 +51,20 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: isCi ? "pnpm start" : "pnpm dev",
-    url: baseURL,
-    reuseExistingServer: !isCi,
-    timeout: 120_000,
-    env: {
-      PORT: String(port),
-      DATABASE_URL: databaseUrl,
-      BETTER_AUTH_URL: baseURL,
-      EMAIL_GATEWAY: "mock",
-      INSURER_GATEWAY: "mock",
-      LLM_MODE: "fixture",
-    },
-  },
+  webServer: remoteBaseUrl
+    ? undefined
+    : {
+        command: isCi ? "pnpm start" : "pnpm dev",
+        url: baseURL,
+        reuseExistingServer: !isCi,
+        timeout: 120_000,
+        env: {
+          PORT: String(port),
+          DATABASE_URL: databaseUrl,
+          BETTER_AUTH_URL: baseURL,
+          EMAIL_GATEWAY: "mock",
+          INSURER_GATEWAY: "mock",
+          LLM_MODE: "fixture",
+        },
+      },
 });

@@ -92,6 +92,13 @@ jobs:
       - run: pnpm test:arch
       - run: pnpm test:unit
 
+      - name: Validate production compose
+        env:
+          POSTGRES_PASSWORD: ci-test-password
+          BETTER_AUTH_SECRET: ci-test-secret-that-is-long-enough
+          DEMO_PASSWORD: ci-test-demo-password
+        run: docker compose -f docker-compose.yml config >/dev/null
+
   e2e:
     name: e2e
     needs: detect
@@ -179,3 +186,87 @@ jobs:
           fi
 
           echo "all checks passed"
+
+  deploy:
+    name: deploy
+    needs: [detect, ci-gate]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.detect.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Coolify deployment
+        shell: bash
+        env:
+          COOLIFY_HOST: ${{ secrets.COOLIFY_HOST }}
+          COOLIFY_DEPLOY_UUID: ${{ secrets.COOLIFY_DEPLOY_UUID }}
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          for name in COOLIFY_HOST COOLIFY_DEPLOY_UUID COOLIFY_API_TOKEN; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::$name is not set"
+              exit 1
+            fi
+          done
+
+          host="${COOLIFY_HOST%/}"
+          echo "Triggering Coolify deploy at ${host}"
+
+          for attempt in 1 2 3; do
+            echo "Attempt ${attempt}..."
+            if curl -fsS -X GET \
+              "${host}/api/v1/deploy?uuid=${COOLIFY_DEPLOY_UUID}&force=false" \
+              --header "Authorization: Bearer ${COOLIFY_API_TOKEN}" \
+              --fail-with-body; then
+              echo "Deploy triggered."
+              exit 0
+            fi
+            echo "Attempt ${attempt} failed. Waiting 5s."
+            sleep 5
+          done
+
+          echo "::error::Coolify deploy failed after 3 attempts"
+          exit 1
+
+  prod-smoke:
+    name: prod-smoke
+    needs: deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+
+      - name: Wait for the deployed app
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for attempt in $(seq 1 60); do
+            if curl -fsS https://perito.pollito.tech/api/health >/dev/null; then
+              echo "Health check passed on attempt ${attempt}"
+              exit 0
+            fi
+            echo "Waiting for the deployment (${attempt}/60)..."
+            sleep 10
+          done
+
+          echo "::error::Deployment did not become healthy"
+          exit 1
+
+      - name: Run production smoke
+        env:
+          PW_BASE_URL: https://perito.pollito.tech
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+        run: pnpm test:bdd:prod

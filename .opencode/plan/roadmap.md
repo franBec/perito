@@ -34,6 +34,7 @@ Done:
 - README, AGENTS.md, MIT license, `.env.example`.
 - Verified: lint, typecheck, tests, build, production start, browser login, auth redirect, health.
 - Engineering guardrails: hexagonal layer rules, boundary error contract, `dependency-cruiser`, policy tests, Playwright BDD harness, CI gate, protected `main`.
+- Production Dockerfile, `docker-compose.yml` (db + web), migration/seed entrypoint, Coolify runbook, CI deploy trigger and production smoke template.
 
 Not done:
 
@@ -44,7 +45,7 @@ Not done:
 - Any LLM call.
 - Checklist, email draft, approvals, coverage, form fill, submission.
 - Trace viewer, evals, handover queue.
-- Production Dockerfile/Compose and Coolify runbook.
+- Live Coolify deployment verification and submission video.
 
 Next: **Slice 1 — domain schema and demo seed**.
 
@@ -574,10 +575,8 @@ Goal: ship it.
 
 Build:
 
-- `Dockerfile` multi-stage, Node 24 slim.
-- Production `compose.yaml`: `db`, `web`, `worker`, volumes, healthchecks.
-- `docs/coolify.md`: click-by-click runbook.
-- Migrations and seed on boot.
+- Add the `worker` service to `docker-compose.yml`.
+- Complete the live Coolify deployment with migrations and seed on boot.
 - Env: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `DEMO_EMAIL`, `DEMO_PASSWORD`, `OPENROUTER_API_KEY`, `EMAIL_GATEWAY`, `INSURER_GATEWAY`, `DEMO_RESET_TOKEN`.
 - Deploy `perito.pollito.tech` through Coolify UI. No SSH.
 - Record 2-minute video.
