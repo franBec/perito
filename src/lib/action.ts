@@ -30,8 +30,13 @@ export async function runAction<T, E>(
     }
 
     const error = toAppErrorShape(cause, traceId);
-    const log = statusFor(error.code) >= 500 ? logger.error : logger.warn;
-    log("Server action failed", { traceId, code: error.code, cause });
+    const isServerError = statusFor(error.code) >= 500;
+    const log = isServerError ? logger.error : logger.warn;
+    log("Server action failed", {
+      traceId,
+      code: error.code,
+      ...(isServerError ? { cause } : {}),
+    });
 
     return { ok: false, error };
   }
