@@ -22,11 +22,14 @@ module.exports = {
     {
       name: "no-persistence-outside-adapters",
       comment:
-        "Drizzle and the schema stay in src/db and persistence adapters. Auth is the sanctioned exception.",
+        "Drizzle and the schema stay in src/db and feature adapters. Auth is the sanctioned exception.",
       severity: "error",
       from: {
         path: "^src/(app|components|features|lib)/",
-        pathNot: "^src/lib/auth\\.ts$",
+        pathNot: [
+          "^src/lib/auth\\.ts$",
+          "^src/features/[^/]+/adapters/",
+        ],
       },
       to: { path: "^(src/db|node_modules/drizzle-orm)" },
     },
@@ -37,7 +40,7 @@ module.exports = {
       to: {
         path: [
           "^node_modules/(react|react-dom|next|effect|drizzle-orm)",
-          "^src/(app|components|db|adapters|effect|composition)/",
+          "^src/(app|components|db|effect|composition)/",
           "^src/features/[^/]+/(application|adapters|ui)/",
         ],
       },
@@ -49,7 +52,7 @@ module.exports = {
       to: {
         path: [
           "^node_modules/(react|react-dom|next|drizzle-orm)",
-          "^src/(app|components|db|adapters|composition)/",
+          "^src/(app|components|db|composition)/",
           "^src/features/[^/]+/(adapters|ui)/",
         ],
       },
@@ -69,8 +72,11 @@ module.exports = {
     {
       name: "only-composition-wires-adapters",
       severity: "error",
-      from: { path: "^(src/app|src/components|src/features|src/effect|src/lib)/" },
-      to: { path: "^src/adapters/" },
+      from: {
+        path: "^(src/app|src/components|src/features|src/effect|src/lib)/",
+        pathNot: "^src/features/[^/]+/adapters/",
+      },
+      to: { path: "^src/features/[^/]+/adapters/" },
     },
     {
       name: "cross-feature-via-public-index",

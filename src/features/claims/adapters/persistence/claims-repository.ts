@@ -3,12 +3,12 @@ import { Effect, Layer } from "effect";
 
 import { claims, clients, policies } from "@/db/schema";
 import { Db } from "@/effect/services/db";
-import type { ClaimDetail } from "@/features/claims/application/dto";
+import type { ClaimDetail } from "../../application/dto";
 import {
   ClaimsRepository,
   type ClaimsRepositoryShape,
-} from "@/features/claims/application/ports/claims-repository";
-import { claimStateLabel } from "@/features/claims/domain/claim";
+} from "../../application/ports/claims-repository";
+import { claimStateLabel } from "../../domain/claim";
 import { DatabaseError } from "@/lib/errors";
 
 export const ClaimsRepositoryLive = Layer.effect(
