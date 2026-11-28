@@ -25,7 +25,7 @@ module.exports = {
         "Drizzle and the schema stay in src/db and feature adapters. Auth is the sanctioned exception.",
       severity: "error",
       from: {
-        path: "^src/(app|components|features|lib)/",
+        path: "^src/(app|components|features|lib|worker)/",
         pathNot: [
           "^src/lib/auth\\.ts$",
           "^src/features/[^/]+/adapters/",
@@ -73,7 +73,7 @@ module.exports = {
       name: "only-composition-wires-adapters",
       severity: "error",
       from: {
-        path: "^(src/app|src/components|src/features|src/effect|src/lib)/",
+        path: "^(src/app|src/components|src/features|src/effect|src/lib|src/worker)/",
         pathNot: "^src/features/[^/]+/adapters/",
       },
       to: { path: "^src/features/[^/]+/adapters/" },

@@ -132,6 +132,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:test:reset
+      - run: pnpm test:worker
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
 

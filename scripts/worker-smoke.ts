@@ -1,0 +1,347 @@
+import "dotenv/config";
+
+import { randomUUID } from "node:crypto";
+
+import { eq } from "drizzle-orm";
+
+import type { WorkerConfig } from "../src/worker/config";
+
+const TEST_CLAIM_ID = "55555555-5555-4555-8555-555555555555";
+
+function pickDatabaseUrl(): string {
+  const url = process.env.DATABASE_URL_TEST ?? process.env.DATABASE_URL;
+
+  if (!url) {
+    throw new Error("DATABASE_URL_TEST or DATABASE_URL must be set");
+  }
+
+  const database = new URL(url).pathname.replace(/^\//, "");
+
+  if (!/(_test|_e2e)$/.test(database)) {
+    throw new Error(
+      `Refusing to run the worker smoke against ${database}: the name must end in _test or _e2e`,
+    );
+  }
+
+  return url;
+}
+
+process.env.DATABASE_URL = pickDatabaseUrl();
+
+const { db, client } = await import("../src/db");
+const { caseEvents, claims, jobs } = await import("../src/db/schema");
+const { runEffect } = await import("../src/effect/runtime");
+const { enqueueJob } = await import("../src/features/jobs");
+const { transitionClaim } = await import("../src/features/claims");
+const { runWorkerOnce } = await import("../src/worker/run");
+const { workerHandlers } = await import("../src/worker/handlers");
+
+function config(workerId: string, now: () => Date = () => new Date()): WorkerConfig {
+  return {
+    workerId,
+    pollMs: 10,
+    leaseMs: 1000,
+    backoffBaseMs: 1,
+    backoffMaxMs: 10,
+    now,
+  };
+}
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+async function getJob(id: string) {
+  const [row] = await db.select().from(jobs).where(eq(jobs.id, id)).limit(1);
+  return row ?? null;
+}
+
+async function cleanup() {
+  await db.delete(jobs);
+  await db.delete(caseEvents).where(eq(caseEvents.claimId, TEST_CLAIM_ID));
+  await db.delete(claims).where(eq(claims.id, TEST_CLAIM_ID));
+}
+
+async function echoCompletes() {
+  const job = await runEffect(
+    enqueueJob({
+      step: "echo",
+      payload: { message: "hello" },
+      idempotencyKey: `smoke-echo-${randomUUID()}`,
+      now: new Date(),
+    }),
+  );
+
+  const result = await runWorkerOnce(config("smoke-echo"), workerHandlers);
+
+  assert(result.processed, "echo job was not processed");
+  assert(result.outcome === "COMPLETED", `expected COMPLETED, got ${result.outcome}`);
+
+  const row = await getJob(job.id);
+  assert(row !== null, "echo job row is missing");
+  assert(row.status === "COMPLETED", `expected COMPLETED, got ${row.status}`);
+  assert(row.attempts === 1, `expected attempts 1, got ${row.attempts}`);
+  assert(
+    JSON.stringify(row.result) === JSON.stringify({ message: "hello" }),
+    "echo result did not match the payload",
+  );
+}
+
+async function failRetriesThenDeadLetters() {
+  const job = await runEffect(
+    enqueueJob({
+      step: "fail",
+      maxAttempts: 2,
+      idempotencyKey: `smoke-fail-${randomUUID()}`,
+      now: new Date(),
+    }),
+  );
+
+  const first = await runWorkerOnce(config("smoke-fail"), workerHandlers);
+  assert(first.processed, "fail job was not processed");
+  assert(first.outcome === "RETRY", `expected RETRY, got ${first.outcome}`);
+
+  const later = new Date(Date.now() + 1000);
+  const second = await runWorkerOnce(
+    config("smoke-fail", () => later),
+    workerHandlers,
+  );
+
+  assert(second.processed, "retried job was not processed");
+  assert(second.outcome === "DEAD", `expected DEAD, got ${second.outcome}`);
+
+  const row = await getJob(job.id);
+  assert(row !== null, "fail job row is missing");
+  assert(row.status === "DEAD", `expected DEAD, got ${row.status}`);
+  assert(row.attempts === 2, `expected attempts 2, got ${row.attempts}`);
+  assert(
+    row.lastError === "Synthetic job failure",
+    `unexpected last_error: ${row.lastError}`,
+  );
+}
+
+async function terminalFailureDeadLetters() {
+  const job = await runEffect(
+    enqueueJob({
+      step: "fail-terminal",
+      idempotencyKey: `smoke-terminal-${randomUUID()}`,
+      now: new Date(),
+    }),
+  );
+
+  const result = await runWorkerOnce(config("smoke-terminal"), workerHandlers);
+
+  assert(result.processed, "terminal job was not processed");
+  assert(result.outcome === "DEAD", `expected DEAD, got ${result.outcome}`);
+
+  const row = await getJob(job.id);
+  assert(row !== null, "terminal job row is missing");
+  assert(row.status === "DEAD", `expected DEAD, got ${row.status}`);
+  assert(row.attempts === 1, `expected attempts 1, got ${row.attempts}`);
+}
+
+async function expiredLeaseIsReclaimed() {
+  const id = randomUUID();
+  const now = new Date();
+
+  await db.insert(jobs).values({
+    id,
+    claimId: null,
+    step: "echo",
+    payload: { message: "lease" },
+    status: "RUNNING",
+    attempts: 1,
+    maxAttempts: 5,
+    runAfter: now,
+    leaseUntil: new Date(now.getTime() - 60_000),
+    lockedBy: "ghost-worker",
+    idempotencyKey: `smoke-lease-${id}`,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const result = await runWorkerOnce(config("smoke-lease"), workerHandlers);
+
+  assert(result.processed, "expired lease job was not reclaimed");
+  assert(result.outcome === "COMPLETED", `expected COMPLETED, got ${result.outcome}`);
+
+  const row = await getJob(id);
+  assert(row !== null, "lease job row is missing");
+  assert(row.status === "COMPLETED", `expected COMPLETED, got ${row.status}`);
+  assert(row.attempts === 2, `expected attempts 2, got ${row.attempts}`);
+}
+
+async function restartResumesQueuedWork() {
+  const job = await runEffect(
+    enqueueJob({
+      step: "echo",
+      payload: { message: "restart" },
+      idempotencyKey: `smoke-restart-${randomUUID()}`,
+      now: new Date(),
+    }),
+  );
+
+  const result = await runWorkerOnce(
+    config(`smoke-restart-${randomUUID()}`),
+    workerHandlers,
+  );
+
+  assert(result.processed, "queued job was not picked up after restart");
+  assert(result.outcome === "COMPLETED", `expected COMPLETED, got ${result.outcome}`);
+
+  const row = await getJob(job.id);
+  assert(row !== null, "restart job row is missing");
+  assert(row.status === "COMPLETED", `expected COMPLETED, got ${row.status}`);
+}
+
+async function twoWorkersDoNotDuplicate() {
+  const ids: string[] = [];
+
+  for (let index = 0; index < 10; index += 1) {
+    const job = await runEffect(
+      enqueueJob({
+        step: "echo",
+        payload: { index },
+        idempotencyKey: `smoke-two-workers-${index}-${randomUUID()}`,
+        now: new Date(),
+      }),
+    );
+
+    ids.push(job.id);
+  }
+
+  const drain = async (workerId: string) => {
+    for (;;) {
+      const result = await runWorkerOnce(config(workerId), workerHandlers);
+
+      if (!result.processed) {
+        return;
+      }
+    }
+  };
+
+  await Promise.all([drain("smoke-worker-a"), drain("smoke-worker-b")]);
+
+  const rows = await db.select().from(jobs);
+  const mine = rows.filter((row) => ids.includes(row.id));
+
+  assert(mine.length === 10, `expected 10 jobs, got ${mine.length}`);
+
+  for (const row of mine) {
+    assert(row.status === "COMPLETED", `${row.id} is ${row.status}`);
+    assert(row.attempts === 1, `${row.id} ran ${row.attempts} times`);
+  }
+}
+
+async function claimTransitionWritesCaseEvent() {
+  await db.insert(claims).values({
+    id: TEST_CLAIM_ID,
+    claimType: "OTHER",
+    state: "RECEIVED",
+  });
+
+  const now = new Date();
+  const first = await runEffect(
+    transitionClaim(TEST_CLAIM_ID, "TRIAGED", "smoke", now),
+  );
+
+  assert(first.state === "TRIAGED", `expected TRIAGED, got ${first.state}`);
+  assert(first.version === 2, `expected version 2, got ${first.version}`);
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, TEST_CLAIM_ID));
+
+  assert(claimRow !== undefined, "smoke claim row is missing");
+  assert(claimRow.state === "TRIAGED", `expected TRIAGED, got ${claimRow.state}`);
+  assert(claimRow.version === 2, `expected version 2, got ${claimRow.version}`);
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, TEST_CLAIM_ID));
+
+  assert(events.length === 1, `expected 1 event, got ${events.length}`);
+  assert(
+    events[0].type === "CLAIM_STATE_CHANGED",
+    `unexpected event type: ${events[0].type}`,
+  );
+  assert(events[0].payload.from === "RECEIVED", "event from mismatch");
+  assert(events[0].payload.to === "TRIAGED", "event to mismatch");
+  assert(events[0].payload.version === 2, "event version mismatch");
+
+  const second = await runEffect(
+    transitionClaim(
+      TEST_CLAIM_ID,
+      "NEEDS_HUMAN",
+      "smoke",
+      new Date(now.getTime() + 1000),
+    ),
+  );
+
+  assert(
+    second.state === "NEEDS_HUMAN",
+    `expected NEEDS_HUMAN, got ${second.state}`,
+  );
+}
+
+async function enqueueIsIdempotent() {
+  const key = `smoke-idempotency-${randomUUID()}`;
+
+  const first = await runEffect(
+    enqueueJob({ step: "echo", idempotencyKey: key, now: new Date() }),
+  );
+  const second = await runEffect(
+    enqueueJob({ step: "echo", idempotencyKey: key, now: new Date() }),
+  );
+
+  assert(first.id === second.id, "idempotent enqueue returned a different job");
+
+  const rows = await db
+    .select()
+    .from(jobs)
+    .where(eq(jobs.idempotencyKey, key));
+
+  assert(rows.length === 1, `expected 1 row, got ${rows.length}`);
+  assert(rows[0].status === "PENDING", `expected PENDING, got ${rows[0].status}`);
+}
+
+const cases: readonly [string, () => Promise<void>][] = [
+  ["echo completes", echoCompletes],
+  ["fail retries then dead-letters", failRetriesThenDeadLetters],
+  ["terminal failure dead-letters immediately", terminalFailureDeadLetters],
+  ["expired lease is reclaimed", expiredLeaseIsReclaimed],
+  ["restart resumes queued work", restartResumesQueuedWork],
+  ["two workers do not duplicate", twoWorkersDoNotDuplicate],
+  ["claim transition writes a case event", claimTransitionWritesCaseEvent],
+  ["enqueue is idempotent", enqueueIsIdempotent],
+];
+
+async function main() {
+  let passed = 0;
+
+  await cleanup();
+
+  try {
+    for (const [name, run] of cases) {
+      await run();
+      passed += 1;
+      console.log(`ok - ${name}`);
+    }
+  } finally {
+    await cleanup();
+    await client.end();
+  }
+
+  console.log(`worker smoke: ${passed}/${cases.length} passed`);
+}
+
+main().catch((error: unknown) => {
+  console.error(
+    `worker smoke failed: ${error instanceof Error ? error.message : String(error)}`,
+  );
+  process.exit(1);
+});

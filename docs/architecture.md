@@ -9,6 +9,7 @@ React, Next.js or Drizzle.
 ```text
 src/
   app/                         Next delivery: pages, layouts, actions, route handlers
+  worker/                      Node process entry point: poll, run, retry, log
   features/
     <feature>/
       domain/                  Pure rules, value objects, state transitions
@@ -32,6 +33,11 @@ src/
   lib/                         Auth, session, env, errors, boundary wrappers
 ```
 
+`features/jobs/` owns the Postgres-backed queue: the `jobs` domain, retry
+rules, enqueue and process use cases, and the Drizzle adapter. The `worker/`
+process entry point polls that queue. Postgres is the queue; no Inngest,
+Temporal or hosted broker.
+
 Integrations that span features (LLM, email, insurer, storage) are their own
 `features/<capability>` slices with their own domain, ports, use cases and
 adapters. Do not create a global `src/adapters` ring.
@@ -45,6 +51,7 @@ adapters. Do not create a global `src/adapters` ring.
 | `features/*/adapters` | own ports, domain, DTOs, Drizzle, SDKs, `src/db`, `src/effect/services` | React, Next, `app`, other feature internals |
 | `features/*/ui` | feature public API, shared UI, React | DB, Drizzle, adapters |
 | `app` | feature public API, boundary wrappers, shared UI | DB, Drizzle, adapters |
+| `worker` | feature public API, `effect/runtime`, `lib` | `app`, DB, Drizzle, adapters |
 | `composition` | everything | nothing above it |
 | `db` | Drizzle, `lib/env` | features, app, components |
 | `effect` | shared services | features, adapters |
@@ -60,9 +67,29 @@ rejected.
 including feature-local adapters. It reads `lib/env` and selects mock or live
 layers. `src/effect/runtime.ts` builds the `ManagedRuntime` from that layer.
 
+Next.js and the worker share the same `AppLayer` and `runEffect`. The layer is
+not marked `server-only`; the policy test keeps `@/effect/runtime` out of
+`.tsx` files under `src/app`, `src/components` and `src/features`.
+
 Server actions call `runAction`, server components call `runQuery`, and route
 handlers call `routeHandler`. Use cases return `Effect<A, AppError, ...>` and
 never import Next.js.
+
+The worker polls the `jobs` table with `FOR UPDATE SKIP LOCKED`, leases each
+job, retries with exponential backoff and dead-letters exhausted or terminal
+failures. Claim state transitions write an append-only `case_events` row in the
+same transaction. Delivery is at-least-once: a lease that expires mid-handler
+allows another worker to retry the job, so handlers with outbound effects must
+be idempotent.
+
+```bash
+pnpm worker:dev          # local worker with watch
+pnpm worker              # local worker, one process
+pnpm job:enqueue echo    # enqueue a test job
+pnpm test:worker         # real-DB worker smoke suite
+```
+
+The worker is local-only until Slice 16 adds the Compose service.
 
 ## Errors
 
@@ -99,6 +126,7 @@ to Better Auth.
 
 - `pnpm test:unit`: pure domain logic, adapter mapping, retry classification.
 - `pnpm test:arch`: dependency-cruiser plus policy tests.
+- `pnpm test:worker`: real-DB worker smoke on `perito_e2e`.
 - `pnpm test:bdd`: Playwright + playwright-bdd against Next.js and Postgres.
 - `pnpm verify`: lint, typecheck, arch, unit.
 
