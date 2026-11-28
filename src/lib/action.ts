@@ -1,6 +1,6 @@
 import type { Effect } from "effect";
 
-import { runEffect } from "@/effect/runtime";
+import { runEffect, type AppServices } from "@/effect/runtime";
 
 import type { AppErrorShape } from "./error-shape";
 import { toAppErrorShape, statusFor } from "./error-shape";
@@ -16,7 +16,7 @@ export type FormState = {
 };
 
 export async function runAction<T, E>(
-  effect: Effect.Effect<T, E, never>,
+  effect: Effect.Effect<T, E, AppServices>,
 ): Promise<ActionResult<T>> {
   const traceId = crypto.randomUUID();
 

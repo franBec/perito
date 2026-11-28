@@ -1,6 +1,7 @@
 import "dotenv/config";
 
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { eq } from "drizzle-orm";
 import { hashPassword } from "better-auth/crypto";
@@ -8,14 +9,12 @@ import { hashPassword } from "better-auth/crypto";
 import { client, db } from "../src/db";
 import { account, user } from "../src/db/schema";
 
-async function main() {
-  const email = process.env.DEMO_EMAIL ?? "demo@perito.pt";
-  const password = process.env.DEMO_PASSWORD;
+const demoClaimSql = readFileSync(
+  new URL("./demo-claim.sql", import.meta.url),
+  "utf8",
+);
 
-  if (!password) {
-    throw new Error("DEMO_PASSWORD is not set");
-  }
-
+async function seedAdvisor(email: string, password: string) {
   const passwordHash = await hashPassword(password);
   const existing = await db.query.user.findFirst({
     where: eq(user.email, email),
@@ -70,6 +69,19 @@ async function main() {
   }
 
   console.log(`Updated demo advisor ${email}`);
+}
+
+async function main() {
+  const email = process.env.DEMO_EMAIL ?? "demo@perito.pt";
+  const password = process.env.DEMO_PASSWORD;
+
+  if (!password) {
+    throw new Error("DEMO_PASSWORD is not set");
+  }
+
+  await seedAdvisor(email, password);
+  await client.unsafe(demoClaimSql);
+  console.log("Seeded demo claim 33333333-3333-4333-8333-333333333333");
 }
 
 main()

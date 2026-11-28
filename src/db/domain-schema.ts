@@ -1,0 +1,164 @@
+import {
+  date,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+export const claimStateValues = [
+  "RECEIVED",
+  "TRIAGED",
+  "MATCHED",
+  "DOCS_CHECKED",
+  "DOCS_PENDING",
+  "READY",
+  "COVERAGE_CHECKED",
+  "FORM_FILLED",
+  "AWAITING_APPROVAL",
+  "SUBMITTED",
+  "CLOSED",
+  "NEEDS_HUMAN",
+  "RETRYING",
+  "DEAD",
+] as const;
+
+export const claimStateEnum = pgEnum("claim_state", claimStateValues);
+
+export const claimTypeValues = ["AUTO_COLLISION", "OTHER"] as const;
+
+export const claimTypeEnum = pgEnum("claim_type", claimTypeValues);
+
+export const documentKindValues = [
+  "EMAIL",
+  "POLICY",
+  "CLAIM_FORM",
+  "FRIENDLY_STATEMENT",
+  "PHOTO",
+  "INVOICE",
+  "ESTIMATE",
+  "DRIVING_LICENSE",
+  "VEHICLE_REGISTRATION",
+  "OTHER",
+] as const;
+
+export const documentKindEnum = pgEnum("document_kind", documentKindValues);
+
+const timestamps = () => ({
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const clients = pgTable("clients", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone").notNull(),
+  nif: text("nif"),
+  notes: text("notes"),
+  ...timestamps(),
+});
+
+export const policies = pgTable(
+  "policies",
+  {
+    id: text("id").primaryKey(),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "restrict" }),
+    insurer: text("insurer").notNull(),
+    policyNumber: text("policy_number").notNull(),
+    plate: text("plate").notNull(),
+    franquiaCents: integer("franquia_cents").notNull(),
+    startsOn: date("starts_on").notNull(),
+    endsOn: date("ends_on").notNull(),
+    coverage: jsonb("coverage")
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
+    ...timestamps(),
+  },
+  (table) => [
+    index("policies_client_id_idx").on(table.clientId),
+    uniqueIndex("policies_insurer_policy_number_idx").on(
+      table.insurer,
+      table.policyNumber,
+    ),
+  ],
+);
+
+export const claims = pgTable(
+  "claims",
+  {
+    id: text("id").primaryKey(),
+    clientId: text("client_id").references(() => clients.id, {
+      onDelete: "restrict",
+    }),
+    policyId: text("policy_id").references(() => policies.id, {
+      onDelete: "restrict",
+    }),
+    state: claimStateEnum("state").default("RECEIVED").notNull(),
+    claimType: claimTypeEnum("claim_type").notNull(),
+    summary: text("summary"),
+    version: integer("version").default(1).notNull(),
+    attempts: integer("attempts").default(0).notNull(),
+    ...timestamps(),
+  },
+  (table) => [
+    index("claims_client_id_idx").on(table.clientId),
+    index("claims_policy_id_idx").on(table.policyId),
+    index("claims_state_idx").on(table.state),
+  ],
+);
+
+export const documents = pgTable(
+  "documents",
+  {
+    id: text("id").primaryKey(),
+    claimId: text("claim_id")
+      .notNull()
+      .references(() => claims.id, { onDelete: "cascade" }),
+    kind: documentKindEnum("kind").notNull(),
+    filename: text("filename").notNull(),
+    mime: text("mime").notNull(),
+    storageKey: text("storage_key").notNull(),
+    pageCount: integer("page_count"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index("documents_claim_id_idx").on(table.claimId)],
+);
+
+export const caseEvents = pgTable(
+  "case_events",
+  {
+    id: text("id").primaryKey(),
+    claimId: text("claim_id")
+      .notNull()
+      .references(() => claims.id, { onDelete: "cascade" }),
+    actor: text("actor").notNull(),
+    type: text("type").notNull(),
+    payload: jsonb("payload")
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("case_events_claim_id_created_at_idx").on(
+      table.claimId,
+      table.createdAt,
+    ),
+  ],
+);

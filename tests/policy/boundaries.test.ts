@@ -13,6 +13,14 @@ describe("delivery boundaries", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("keeps the Effect runtime out of React components", () => {
+    const offenders = [...sourceFiles("src/app"), ...sourceFiles("src/components")]
+      .filter((file) => file.endsWith(".tsx"))
+      .filter((file) => textOf(file).includes("@/effect/runtime"));
+
+    expect(offenders).toEqual([]);
+  });
+
   it("wraps every route handler except the auth handler", () => {
     const offenders = sourceFiles("src/app")
       .filter((file) => file.endsWith("/route.ts"))

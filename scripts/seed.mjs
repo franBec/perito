@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { hashPassword } from "better-auth/crypto";
 import postgres from "postgres";
@@ -15,6 +16,11 @@ if (!databaseUrl) {
 if (!password) {
   throw new Error("DEMO_PASSWORD is not set");
 }
+
+const demoClaimSql = readFileSync(
+  new URL("./demo-claim.sql", import.meta.url),
+  "utf8",
+);
 
 const sql = postgres(databaseUrl, { max: 1 });
 
@@ -63,7 +69,10 @@ try {
     }
   });
 
+  await sql.unsafe(demoClaimSql);
+
   console.log(`Seeded demo advisor ${email}`);
+  console.log("Seeded demo claim 33333333-3333-4333-8333-333333333333");
 } finally {
   await sql.end();
 }
