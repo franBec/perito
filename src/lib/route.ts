@@ -25,13 +25,14 @@ export function routeHandler<Context>(
       }
 
       const error = toAppErrorShape(cause, traceId);
-      const log = statusFor(error.code) >= 500 ? logger.error : logger.warn;
+      const isServerError = statusFor(error.code) >= 500;
+      const log = isServerError ? logger.error : logger.warn;
       log("Route handler failed", {
         traceId,
         code: error.code,
         method: request.method,
         path: new URL(request.url).pathname,
-        cause,
+        ...(isServerError ? { cause } : {}),
       });
 
       return problemResponse(error, new URL(request.url).pathname);
