@@ -30,7 +30,7 @@ Done:
 - Dedicated Postgres 17 dev container on `localhost:5433`.
 - Drizzle schema and first migration for Better Auth tables.
 - Effect 4 `ManagedRuntime`, `Db` service, `DatabaseError`, `/api/health`.
-- Placeholder pages: `/dashboard`, `/claims`, `/approvals`, `/evals`, `/settings`.
+- Placeholder pages: `/dashboard`, `/approvals`, `/evals`, `/settings`.
 - README, AGENTS.md, MIT license, `.env.example`.
 - Verified: lint, typecheck, tests, build, production start, browser login, auth redirect, health.
 - Engineering guardrails: hexagonal layer rules, boundary error contract, `dependency-cruiser`, policy tests, Playwright BDD harness, CI gate, protected `main`.
@@ -42,17 +42,18 @@ Done:
 - Durable Postgres job queue and worker: `jobs` table, leases, exponential backoff, dead-letter, idempotent enqueue.
 - Claim state transition helper with atomic `case_events` writes.
 - Real-DB `pnpm test:worker` suite wired into CI `e2e`.
+- Claim intake and local document storage: `/claims` list, `/claims/new` form, multipart `POST /api/claims`, four-file demo packet, documents on the detail page.
+- BDD flow `@flow:claim-intake`.
 
 Not done:
 
-- Claim upload and storage.
 - PDF extraction.
 - Any LLM call.
 - Checklist, email draft, approvals, coverage, form fill, submission.
 - Trace viewer, evals, handover queue.
 - Live Coolify deployment verification and submission video.
 
-Next: **Slice 3 — Claim intake upload and storage**.
+Next: **Slice 4 — PDF text extraction and document pages**.
 
 ## Locked decisions
 
@@ -154,7 +155,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 0.5 — Engineering guardrails
 - [x] Slice 1 — Domain schema and demo seed
 - [x] Slice 2 — Durable worker and job queue
-- [ ] Slice 3 — Claim intake upload and storage
+- [x] Slice 3 — Claim intake upload and storage
 - [ ] Slice 4 — PDF text extraction and document pages
 - [ ] Slice 5 — LLM service and citation-backed extraction
 - [ ] Slice 6 — Policy match
@@ -274,13 +275,15 @@ Acceptance met: `pnpm test:worker` passes 8/8 against `perito_e2e`; `pnpm verify
 
 ### Slice 3 — Claim intake upload and storage
 
+Status: done. Migration `drizzle/0003_tearful_morg.sql`.
+
 Goal: advisor can create a claim from a packet and see the documents.
 
 Build:
 
 - `/claims/new` form: email subject/body, policy number (optional), drag-and-drop files.
 - Route handler `POST /api/claims` accepts multipart, creates claim and document rows.
-- Store files under `/uploads/{claimId}/{documentId}`; never in the repo.
+- Store files under `UPLOAD_DIR/{claimId}/{documentId}.{ext}`; never in the repo.
 - Enforce size limit, MIME allowlist: PDF, PNG, JPEG.
 - Add document list to `/claims/[id]`.
 - Add a “Load demo packet” button that uses seeded fixtures.
@@ -292,6 +295,8 @@ Acceptance:
 - Invalid MIME rejected with a useful error.
 - Refreshing the page keeps documents.
 - `pnpm build` passes.
+
+Acceptance met: `pnpm verify`, `pnpm test:worker`, `pnpm test:bdd` and `pnpm build` pass. `@flow:claim-intake` covers the four-file upload, the unsupported `.txt` rejection and the demo packet button.
 
 ### Slice 4 — PDF text extraction and document pages
 

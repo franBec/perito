@@ -52,6 +52,7 @@ module.exports = {
       to: {
         path: [
           "^node_modules/(react|react-dom|next|drizzle-orm)",
+          "^node:fs",
           "^src/(app|components|db|composition)/",
           "^src/features/[^/]+/(adapters|ui)/",
         ],

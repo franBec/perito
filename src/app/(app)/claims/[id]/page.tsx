@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getClaimDetail } from "@/features/claims";
+import { documentKindLabel, getClaimDetail } from "@/features/claims";
 import { runQuery } from "@/lib/query";
 
 const euro = new Intl.NumberFormat("en-GB", {
@@ -10,8 +10,24 @@ const euro = new Intl.NumberFormat("en-GB", {
   currency: "EUR",
 });
 
+const sizeFormat = new Intl.NumberFormat("en-GB", {
+  maximumFractionDigits: 1,
+});
+
 function formatFranquia(cents: number): string {
   return euro.format(cents / 100);
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+
+  if (bytes < 1024 * 1024) {
+    return `${sizeFormat.format(bytes / 1024)} KB`;
+  }
+
+  return `${sizeFormat.format(bytes / (1024 * 1024))} MB`;
 }
 
 function DetailRow({ label, value }: { label: string; value: string }) {
@@ -99,6 +115,36 @@ export default async function ClaimDetailPage({
         </CardHeader>
         <CardContent>
           <p className="text-sm">{claim.summary ?? "No summary yet."}</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Documents</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {claim.documents.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No documents yet.</p>
+          ) : (
+            <ul className="divide-y">
+              {claim.documents.map((document) => (
+                <li
+                  key={document.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">
+                      {document.filename}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {documentKindLabel(document.kind)} · {document.mime} ·{" "}
+                      {formatBytes(document.sizeBytes)}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </CardContent>
       </Card>
     </div>

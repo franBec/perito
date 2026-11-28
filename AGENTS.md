@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path and the durable worker/job queue work. The intake pipeline, evals and deployment runbook are next.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, and claim intake with local document storage work. PDF extraction, evals and the deployment runbook are next.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -62,6 +62,7 @@ pnpm db:generate
 pnpm db:migrate
 pnpm db:seed
 pnpm db:studio
+pnpm demo:packet      # regenerate assets/demo-packet
 pnpm db:test:create
 pnpm db:test:reset
 pnpm feature:branch "slug"
@@ -91,6 +92,9 @@ Copy `.env.example` to `.env`. Required:
 - `OPENROUTER_MODEL_FALLBACK=z-ai/glm-5.3-flash`
 - `WORKER_POLL_MS`, `WORKER_LEASE_MS`, `WORKER_BACKOFF_BASE_MS`, `WORKER_BACKOFF_MAX_MS` (defaults work locally)
 - `WORKER_ID` (optional; defaults to host, pid and a random suffix)
+- `UPLOAD_DIR` (defaults to `./uploads`; production uses `/data/uploads`)
+- `UPLOAD_MAX_FILE_BYTES` (default `10485760`)
+- `UPLOAD_MAX_TOTAL_BYTES` (default `26214400`)
 
 Never commit `.env`. `.env.example` is committed.
 
@@ -141,6 +145,15 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - Seed script: `scripts/seed.ts`. It uses `hashPassword` from `better-auth/crypto` and closes the Postgres client.
 - The login UI is one password field with a fixed demo email.
 - If auth config changes, regenerate the schema and run `pnpm db:generate && pnpm db:migrate`.
+
+## Intake notes
+
+- `POST /api/claims` is a nodejs route handler. It accepts multipart form data: `emailSubject`, optional `emailBody`, optional `policyNumber`, and 1–4 `files`.
+- Magic bytes decide MIME. PDF, PNG and JPEG only. Manual uploads store `kind = OTHER`; `FileDemoPacketSource` maps the demo kinds.
+- The claim, every document and the `CLAIM_RECEIVED` event commit in one transaction. Files are written first and removed when the transaction fails.
+- Storage keys are `{claimId}/{documentId}.{ext}`. Original filenames stay in Postgres. Uploads are never served.
+- `loadDemoPacketAction` creates a claim from `assets/demo-packet`. Regenerate the files with `pnpm demo:packet`.
+- Keep the local storage adapter inside `features/claims` until a second feature needs storage.
 
 ## Effect notes
 
@@ -265,6 +278,9 @@ Full process: `docs/pr-workflow.md`.
 - `pnpm test:worker` refuses a database whose name does not end in `_test` or `_e2e`.
 - `scripts/worker-smoke.ts` sets `process.env.DATABASE_URL` before dynamic-importing `src`; static imports would read env too early.
 - `jobs.claim_id` is nullable so test `echo`/`fail` jobs exist without a claim.
+- `request.formData()` buffers uploads in memory. The route rejects an oversized `content-length` before parsing; the use case rechecks real byte lengths.
+- The Docker runner copies `assets` and pre-creates `/data/uploads` with `nextjs` ownership. Keep both or demo intake and production uploads fail.
+- `claim-intake-form.tsx` copies the `FileList` before clearing the input. React state updaters run after the event; a live `FileList` would be empty by then.
 
 - `pnpm-workspace.yaml` allows the `esbuild` build script. Without it, `tsx`, `vitest` and `drizzle-kit` fail.
 - `scripts/seed.ts` must call `client.end()` or the process hangs.

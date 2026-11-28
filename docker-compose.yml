@@ -36,8 +36,11 @@ services:
       OPENROUTER_MODEL_PRIMARY: ${OPENROUTER_MODEL_PRIMARY:-deepseek/deepseek-v4.1-flash}
       OPENROUTER_MODEL_FALLBACK: ${OPENROUTER_MODEL_FALLBACK:-z-ai/glm-5.3-flash}
       SEED_DEMO: ${SEED_DEMO:-true}
+      UPLOAD_DIR: /data/uploads
     expose:
       - "3000"
+    volumes:
+      - uploads:/data/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -59,6 +62,7 @@ services:
 
 volumes:
   pgdata:
+  uploads:
 
 networks:
   perito:

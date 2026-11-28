@@ -122,6 +122,38 @@ Repositories map rows to domain objects or DTOs. `$inferSelect` and
 Auth is the sanctioned exception: `src/lib/auth.ts` passes the Drizzle instance
 to Better Auth.
 
+## Claim intake and storage
+
+Intake lives inside `features/claims` because documents belong to the claim
+aggregate. The claim row, every document row and the `CLAIM_RECEIVED` case
+event commit in one Postgres transaction.
+
+```text
+browser form -> POST /api/claims (nodejs, multipart)
+             -> createClaimFromPacket
+             -> DocumentStorage writes files
+             -> claims repository transaction
+             -> /claims/{id}
+```
+
+- `DocumentStorage` writes `{UPLOAD_DIR}/{claimId}/{documentId}.{ext}`. The
+  original filename stays in Postgres; storage keys use UUIDs only.
+- MIME is sniffed from magic bytes. PDF, PNG and JPEG are allowed. The browser
+  `File.type` is ignored.
+- `UPLOAD_MAX_FILE_BYTES` defaults to 10 MiB and `UPLOAD_MAX_TOTAL_BYTES` to
+  25 MiB. A packet holds at most four files. The route rejects an oversized
+  `content-length` before parsing, then the use case checks the real byte
+  lengths.
+- Files are written before the database transaction and removed when it fails.
+  A process crash can leave an orphan file; no cleanup job exists yet.
+- Uploads are never served statically. There is no download route in this
+  slice.
+- The demo packet is committed under `assets/demo-packet` and read by
+  `FileDemoPacketSource`. `pnpm demo:packet` regenerates it.
+- The local storage adapter stays in `features/claims` until a second feature
+  needs storage. Then it moves to `features/storage` with its own port. This is
+  a deliberate deviation from the integration guideline above.
+
 ## Tests
 
 - `pnpm test:unit`: pure domain logic, adapter mapping, retry classification.

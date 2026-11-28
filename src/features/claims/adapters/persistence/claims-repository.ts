@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
-import { caseEvents, claims, clients, policies } from "@/db/schema";
+import { caseEvents, claims, clients, documents, policies } from "@/db/schema";
 import { Db } from "@/effect/services/db";
-import type { ClaimDetail } from "../../application/dto";
+import type { ClaimDetail, ClaimSummary } from "../../application/dto";
 import {
   ClaimsRepository,
   type ClaimsRepositoryShape,
@@ -69,6 +69,19 @@ export const ClaimsRepositoryLive = Layer.effect(
                   }
                 : null;
 
+            const documentRows = await db
+              .select({
+                id: documents.id,
+                kind: documents.kind,
+                filename: documents.filename,
+                mime: documents.mime,
+                sizeBytes: documents.sizeBytes,
+                createdAt: documents.createdAt,
+              })
+              .from(documents)
+              .where(eq(documents.claimId, id))
+              .orderBy(asc(documents.createdAt), asc(documents.id));
+
             return {
               id: row.id,
               state: row.state,
@@ -76,7 +89,74 @@ export const ClaimsRepositoryLive = Layer.effect(
               summary: row.summary,
               client,
               policy,
+              documents: documentRows,
             };
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      listSummaries: () =>
+        Effect.tryPromise({
+          try: async (): Promise<ClaimSummary[]> => {
+            const rows = await db
+              .select({
+                id: claims.id,
+                summary: claims.summary,
+                state: claims.state,
+                createdAt: claims.createdAt,
+              })
+              .from(claims)
+              .orderBy(desc(claims.createdAt), desc(claims.id));
+
+            return rows.map((row) => ({
+              id: row.id,
+              summary: row.summary,
+              state: row.state,
+              stateLabel: claimStateLabel(row.state),
+              createdAt: row.createdAt,
+            }));
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      createWithDocuments: (input) =>
+        Effect.tryPromise({
+          try: async () => {
+            await db.transaction(async (tx) => {
+              await tx.insert(claims).values({
+                id: input.claim.id,
+                claimType: input.claim.claimType,
+                state: "RECEIVED",
+                summary: input.claim.summary,
+                version: 1,
+                createdAt: input.claim.now,
+                updatedAt: input.claim.now,
+              });
+
+              await tx.insert(documents).values(
+                input.documents.map((document) => ({
+                  id: document.id,
+                  claimId: input.claim.id,
+                  kind: document.kind,
+                  filename: document.filename,
+                  mime: document.mime,
+                  sizeBytes: document.sizeBytes,
+                  storageKey: document.storageKey,
+                  createdAt: input.claim.now,
+                })),
+              );
+
+              await tx.insert(caseEvents).values({
+                id: input.event.id,
+                claimId: input.claim.id,
+                actor: input.event.actor,
+                type: input.event.type,
+                payload: input.event.payload,
+                createdAt: input.event.now,
+              });
+            });
+
+            return { id: input.claim.id };
           },
           catch: (cause) => new DatabaseError({ cause }),
         }),

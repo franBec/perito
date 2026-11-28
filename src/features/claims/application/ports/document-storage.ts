@@ -1,0 +1,27 @@
+import { Context, type Effect } from "effect";
+
+import type { AppError } from "@/lib/errors";
+
+import type { DocumentKind, UploadMime } from "../../domain/document";
+
+export type PreparedUpload = {
+  filename: string;
+  data: Uint8Array;
+  kind: DocumentKind;
+};
+
+export interface DocumentStorageShape {
+  save(input: {
+    claimId: string;
+    documentId: string;
+    mime: UploadMime;
+    data: Uint8Array;
+  }): Effect.Effect<{ storageKey: string }, AppError>;
+
+  remove(storageKeys: readonly string[]): Effect.Effect<void, never>;
+}
+
+export class DocumentStorage extends Context.Service<
+  DocumentStorage,
+  DocumentStorageShape
+>()("DocumentStorage") {}
