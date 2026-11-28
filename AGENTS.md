@@ -62,6 +62,7 @@ pnpm db:test:reset
 pnpm feature:branch "slug"
 pnpm fix:branch "slug"
 pnpm record:flow @flow:name
+pnpm attach:recording <pr> <video>
 pnpm auth:generate
 ```
 
@@ -207,6 +208,7 @@ The production Compose stack will be:
 - Fix: `pnpm fix:branch "slug"` → `fix/<epoch>-<slug>`.
 - `main` is protected. Every change lands through a PR and the `ci-gate` check.
 - Feature PRs: Mermaid sequence diagrams, verification commands, recording.
+- Recording: `pnpm record:flow @flow:name`, then `pnpm attach:recording <pr> <video>`.
 - `fix/*`: short body, `verify` plus smoke BDD.
 - Markdown-only PRs: `ci-gate` passes automatically.
 - A new feature follows this order: Gherkin scenario → domain → ports → use cases → adapter → composition → DTO → UI → BDD → PR.
