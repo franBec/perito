@@ -49,6 +49,7 @@ pnpm test:unit
 pnpm test:arch
 pnpm test:bdd
 pnpm test:bdd:smoke
+pnpm test:bdd:prod
 pnpm verify            # lint + typegen + typecheck + arch + unit
 pnpm verify:full       # verify + build + test DB reset + BDD
 pnpm db:up
@@ -181,13 +182,22 @@ Keep auth tables separate from domain tables. Link domain data to `user.id` from
 
 ## Deployment
 
-Target: Coolify UI, `perito.pollito.tech`, no SSH. A `Dockerfile`, production `compose.yaml`, `.env.example` and `docs/coolify.md` are still to be written.
+Target: Coolify UI, `https://perito.pollito.tech`, no SSH.
 
-The production Compose stack will be:
+Files:
 
-- `db` — dedicated Postgres, private network, own volume
-- `web` — Next.js, port 3000
-- `worker` — Effect worker, no public port
+- `Dockerfile` — Node 24, pnpm 12.9.0, Next standalone, non-root.
+- `docker-compose.yml` — `db` and `web`. Worker joins with Slice 2.
+- `docker/entrypoint.sh` — migrate, seed, start.
+- `docs/coolify.md` — Coolify resource, env, domain, secrets, verification.
+
+The stack is a Coolify Docker Compose application. Coolify auto-deploy is off.
+GitHub Actions runs `ci-gate`, then triggers Coolify through `/api/v1/deploy`.
+`prod-smoke` waits for `/api/health` and runs the `@smoke` BDD suite against
+`https://perito.pollito.tech`.
+
+GitHub secrets: `COOLIFY_HOST`, `COOLIFY_DEPLOY_UUID`, `COOLIFY_API_TOKEN`,
+`DEMO_PASSWORD`. Coolify environment owns the database password and auth secret.
 
 ## Testing and BDD
 
@@ -247,5 +257,9 @@ Full process: `docs/pr-workflow.md`.
 - Playwright uses the system Google Chrome through `CHROME_PATH` (default Nix profile path) locally on NixOS. CI uses downloaded Chromium.
 - `bddgen` generates `.features-gen` before Playwright runs. Use the pnpm scripts; do not run `playwright test` directly on a clean tree.
 - `next typegen` generates `.next/types` (including `LayoutProps`). Run `pnpm typegen` before `pnpm typecheck` on a clean tree; `pnpm verify` does it.
+- `output: "standalone"` is enabled only when `DOCKER_BUILD=1`. Local and CI `next start` use the normal output; the Docker image uses `.next/standalone/server.js`.
 - `server-only` cannot be imported by `src/db` because `scripts/seed.ts` imports the same module. Keep the import rule in `dependency-cruiser` instead.
 - `src/db/index.ts` uses a relative import to `lib/env` so `tsx` scripts can resolve it without the Next alias.
+- The production image runs migrations and the demo seed. `scripts/migrate.mjs` and `scripts/seed.mjs` need their own runtime deps; the Dockerfile copies a small `scripts/node_modules` from the `tools` stage.
+- `POSTGRES_PASSWORD` must be URL-safe (use hex). It is interpolated into `DATABASE_URL`.
+- Coolify auto-deploy stays off. GitHub Actions is the only deploy trigger.

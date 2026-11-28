@@ -15,6 +15,7 @@ const eslintConfig = defineConfig([
     files: [
       "src/lib/logger.ts",
       "scripts/**/*.ts",
+      "scripts/**/*.mjs",
       "e2e/**/*.ts",
       "tests/**/*.ts",
       "playwright.config.ts",
