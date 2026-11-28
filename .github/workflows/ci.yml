@@ -87,6 +87,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: pnpm typegen
       - run: pnpm typecheck
       - run: pnpm test:arch
       - run: pnpm test:unit

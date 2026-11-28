@@ -42,6 +42,7 @@ pnpm dev
 pnpm build
 pnpm start
 pnpm lint
+pnpm typegen
 pnpm typecheck
 pnpm test              # unit + architecture policy
 pnpm test:unit
@@ -243,5 +244,6 @@ Full process: `docs/pr-workflow.md`.
 - The shadcn `dashboard-01` block was generated and then trimmed. Unused UI primitives may remain; do not delete them unless you verify nothing imports them.
 - Playwright uses the system Google Chrome through `CHROME_PATH` (default Nix profile path) locally on NixOS. CI uses downloaded Chromium.
 - `bddgen` generates `.features-gen` before Playwright runs. Use the pnpm scripts; do not run `playwright test` directly on a clean tree.
+- `next typegen` generates `.next/types` (including `LayoutProps`). Run `pnpm typegen` before `pnpm typecheck` on a clean tree; `pnpm verify` does it.
 - `server-only` cannot be imported by `src/db` because `scripts/seed.ts` imports the same module. Keep the import rule in `dependency-cruiser` instead.
 - `src/db/index.ts` uses a relative import to `lib/env` so `tsx` scripts can resolve it without the Next alias.

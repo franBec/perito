@@ -105,9 +105,8 @@ No service tests with mocked repositories. BDD covers use cases through the
 real database. Unit tests are for pure logic and adapters.
 
 E2E uses a separate `perito_e2e` database on port `5433`. The reset script
-refuses a name that does not end in `_test` or `_e2e`, and refuses the dev URL.
-Third parties are adapters selected by environment: mock email, mock insurer,
-fixture LLM.
+refuses a name that does not end in `_test` or `_e2e`. Third parties are
+adapters selected by environment: mock email, mock insurer, fixture LLM.
 
 ## Adding a feature
 

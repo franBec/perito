@@ -86,6 +86,7 @@ pnpm dev          # Next.js dev server
 pnpm build        # production build
 pnpm start        # production server
 pnpm lint         # ESLint
+pnpm typegen      # generate Next route types
 pnpm typecheck    # tsc --noEmit
 pnpm test         # unit + architecture policy
 pnpm test:unit

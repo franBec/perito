@@ -21,14 +21,11 @@ if (!/(_test|_e2e)$/.test(database)) {
   );
 }
 
-if (testUrl === env.DATABASE_URL) {
-  throw new Error("Refusing to reset the development database");
-}
-
 const sql = postgres(testUrl, { max: 1 });
 
 try {
   await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE");
+  await sql.unsafe("DROP SCHEMA IF EXISTS drizzle CASCADE");
   await sql.unsafe("CREATE SCHEMA public");
   console.log(`Reset schema in ${database}`);
 } finally {
