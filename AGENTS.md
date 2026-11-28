@@ -1,0 +1,180 @@
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+# Perito — agent guide
+
+## What this is
+
+Perito is a solo hackathon project for the **FRANK Winter 2026** hackathon, Software Engineer challenge. The product is an AI claims operator for Portuguese insurance advisors. It focuses on auto claim intake and filing: read a packet, extract facts with citations, check the policy, find missing documents, draft the client email, fill the claim form, get human approval, submit through a mock insurer gateway, and log everything.
+
+The demo is synthetic. No real client data, no real insurer connection.
+
+## Current state
+
+Scaffold only. Auth, database, Effect runtime and UI shell work. The claim domain schema, agent pipeline, evals and deployment runbook are next.
+
+Do not assume product features exist because they are described in the README. Check the code.
+
+## Stack and versions
+
+- Next.js 16.4.6 App Router, React 19.3, TypeScript 5.9
+- Tailwind CSS 4, shadcn/ui dashboard block (`radix-nova` style)
+- Postgres 17, Drizzle ORM 0.45, `postgres` driver
+- Better Auth 1.7 + `@better-auth/drizzle-adapter`
+- Effect 4.1 LTS, `@effect/vitest`, Vitest 5
+- AI SDK 7 + `@openrouter/ai-sdk-provider` 3
+- `unpdf`, `pdf-lib`
+- pnpm 12, Node 24
+
+## Commands
+
+```bash
+pnpm dev
+pnpm build
+pnpm start
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm db:up
+pnpm db:down
+pnpm db:generate
+pnpm db:migrate
+pnpm db:seed
+pnpm db:studio
+pnpm auth:generate
+```
+
+Local Postgres runs on port `5433` via `compose.dev.yaml`. The database is dedicated to this project. Never point `DATABASE_URL` at another project's database.
+
+## Environment
+
+Copy `.env.example` to `.env`. Required:
+
+- `DATABASE_URL`
+- `BETTER_AUTH_SECRET`
+- `BETTER_AUTH_URL`
+- `DEMO_EMAIL`
+- `DEMO_PASSWORD`
+- `EMAIL_GATEWAY=mock`
+- `INSURER_GATEWAY=mock`
+- `OPENROUTER_API_KEY` (once the agent pipeline is wired)
+- `OPENROUTER_MODEL_PRIMARY=deepseek/deepseek-v4.1-flash`
+- `OPENROUTER_MODEL_FALLBACK=z-ai/glm-5.3-flash`
+
+Never commit `.env`. `.env.example` is committed.
+
+## Architecture rules
+
+1. **Postgres is durability.** The worker state machine persists every step. Effect is the in-process runtime, not the queue.
+2. **Deterministic core, LLM at the edges.** LLM calls only inside bounded steps with Zod schemas. No free-form agent loop controlling side effects.
+3. **Zod is the single schema layer.** Use Zod for AI SDK tools, structured output, forms and server actions. Do not introduce Effect Schema for the same data.
+4. **Effect services live in `src/effect`.**
+   - `src/effect/runtime.ts` — `ManagedRuntime` and `runEffect`
+   - `src/effect/services/*` — `Db`, `Llm`, `Storage`, `Email`, `Insurer`, `Clock`, `Logger`
+   - `src/effect/errors.ts` — `Data.TaggedError` types
+   - `Live` and `Test` layers
+5. **Auth stays outside Effect.** Read the Better Auth session in server components/actions, pass plain data into Effects.
+6. **Human gates are states.** Sending a client email and submitting a claim require approval. Never auto-send.
+7. **Idempotency.** Every outbound effect has an idempotency key. Retries must not duplicate a submission.
+8. **No PII in prompts.** Redact NIF, phone, email and plate before model calls; restore after. Use synthetic data in the demo.
+9. **Citations required.** Any coverage answer must cite a policy clause and page. Low confidence escalates.
+10. **Shadcn imports use `cn` from the `cn` package.** UI components in `src/components/ui` import `cn` from `"cn"`; do not churn them to `@/lib/utils`.
+
+## Next.js 16 notes
+
+- `middleware.ts` is replaced by `proxy.ts`. We currently do not use either; the `(app)` layout guards auth.
+- `cacheComponents` and `partialPrefetching` are disabled in `next.config.ts` to keep dynamic auth pages simple. Do not enable them without checking Suspense requirements.
+- `serverExternalPackages: ["effect"]` is set. Keep it unless the bundler is verified without it.
+- `cookies()` and `headers()` are async. Await them.
+- Route types are generated; `LayoutProps<"/">` is valid.
+
+## Auth notes
+
+- Better Auth config: `src/lib/auth.ts`.
+- Handler: `src/app/api/auth/[...all]/route.ts`.
+- Session helpers: `src/lib/session.ts`.
+- Login action: `src/app/login/actions.ts`.
+- Logout action: `src/lib/actions/auth.ts`.
+- Auth schema: `src/db/auth-schema.ts`, generated by `pnpm auth:generate`. Do not hand-edit.
+- Seed script: `scripts/seed.ts`. It uses `hashPassword` from `better-auth/crypto` and closes the Postgres client.
+- The login UI is one password field with a fixed demo email.
+- If auth config changes, regenerate the schema and run `pnpm db:generate && pnpm db:migrate`.
+
+## Effect notes
+
+- Effect 4 uses `Context.Service`, not `Context.Tag`.
+- `runEffect` is the boundary helper. Server actions and route handlers should call it, not React components.
+- `Db` is a `Context.Service` wrapping the Drizzle instance and the `postgres` client.
+- Use `Effect.retry` with `Schedule.exponential`, `Effect.timeout`, and typed errors that distinguish retryable from terminal failures.
+- Tests should swap `Live` layers for deterministic test layers.
+- Do not use `@mcrovero/effect-nextjs`; it pins Effect `<4`.
+
+## Product scope
+
+In scope:
+
+- One claim type: auto collision
+- One fictional insurer: Atlântica Seguros
+- One broker workspace
+- Upload/paste claim packets
+- Text PDFs plus images
+- Mock email outbox and mock insurer submission
+- English UI, PT-PT client messages
+- Evals and trace viewer
+
+Out of scope for v1:
+
+- Real insurer APIs
+- Real client email delivery
+- WhatsApp
+- Client portal
+- Multi-tenant auth
+- Billing
+- Scanned-document OCR (stretch)
+
+## Golden path
+
+Upload packet → triage → extract with citations → match policy → checklist → missing-doc email → human approval → simulated client reply → coverage opinion with clause citation → fill claim form → human approval → mock submission → forced 503 → retry → receipt → trace and audit log.
+
+A second seeded case escalates on injury.
+
+## Planned data model
+
+Domain tables: `clients`, `policies`, `claims`, `documents`, `extractions`, `checklist_items`, `policy_clauses`, `agent_runs`, `agent_steps`, `llm_calls`, `tool_calls`, `approvals`, `outbox`, `submissions`, `escalations`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
+
+Keep auth tables separate from domain tables. Link domain data to `user.id` from Better Auth when needed.
+
+## Deployment
+
+Target: Coolify UI, `perito.pollito.tech`, no SSH. A `Dockerfile`, production `compose.yaml`, `.env.example` and `docs/coolify.md` are still to be written.
+
+The production Compose stack will be:
+
+- `db` — dedicated Postgres, private network, own volume
+- `web` — Next.js, port 3000
+- `worker` — Effect worker, no public port
+
+## Code conventions
+
+- TypeScript strict. No `any` unless isolated and justified.
+- Server components by default. Add `"use client"` only for hooks, browser APIs or event handlers.
+- Server actions for mutations.
+- Small modules. Keep agent steps in separate files.
+- Conventional Commits.
+- No real personal data in fixtures, tests, screenshots or prompts.
+- Keep `README.md` and this file current when architecture changes.
+- MIT license. Keep the copyright notice.
+
+## Known gotchas
+
+- `pnpm-workspace.yaml` allows the `esbuild` build script. Without it, `tsx`, `vitest` and `drizzle-kit` fail.
+- `scripts/seed.ts` must call `client.end()` or the process hangs.
+- Better Auth CLI is installed as the `auth` dev dependency. `pnpm auth:generate` regenerates the Drizzle auth schema.
+- The shadcn `dashboard-01` block was generated and then trimmed. Unused UI primitives may remain; do not delete them unless you verify nothing imports them.

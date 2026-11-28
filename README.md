@@ -1,0 +1,189 @@
+# Perito
+
+The claims desk that shows its work.
+
+Perito is an AI claims operator for insurance advisors. It reads a claim packet, extracts the facts with page citations, checks the policy, finds missing evidence, drafts the client message, fills the claim form and stops for a human before anything leaves the desk.
+
+Built for the **FRANK Winter 2026 hackathon**, Software Engineer challenge.
+
+## Context
+
+FRANK builds an AI operator for insurance advisors. The hackathon brief asks for a full-stack app with an agent that completes an insurance task end to end, shows the agent infrastructure, and ships with evaluations and logs.
+
+Perito focuses on one task: **auto claim intake and filing for a broker**.
+
+Demo flow:
+
+1. Advisor uploads a claim email, policy PDF, photos and invoice.
+2. Agent extracts fields with page citations and matches the policy.
+3. Agent checks the insurer document checklist and finds a missing document.
+4. Agent drafts a PT-PT client email. Advisor edits and approves it.
+5. Client reply arrives. The case resumes.
+6. Agent checks coverage, franquia and exclusions against policy clauses.
+7. Agent fills the claim form PDF with field-level provenance.
+8. Advisor approves submission.
+9. Mock insurer gateway fails once. Worker retries with the same idempotency key, then succeeds.
+10. Timeline shows every step, tool call, retry, cost and approval.
+
+The app is deployed as a synthetic demo. No real client data.
+
+## Status
+
+Scaffold complete. What works today:
+
+- Next.js 16 App Router, Tailwind 4, shadcn dashboard shell.
+- Better Auth email/password login with a seeded demo advisor.
+- Dedicated Postgres 17 via Docker Compose.
+- Drizzle schema and migration for Better Auth tables.
+- Effect 4 `ManagedRuntime`, `Db` service, typed error, health route.
+- English UI, prepared for PT-PT client communications.
+
+Next: claim domain schema, PDF ingestion, extraction with citations, checklist, approvals, coverage check, form fill, submission, traces and evals.
+
+## Tech stack
+
+- **Framework**: Next.js 16.4.6, React 19, App Router
+- **Language**: TypeScript 5.9
+- **UI**: Tailwind CSS 4, shadcn/ui dashboard block
+- **Database**: Postgres 17, Drizzle ORM 0.45
+- **Auth**: Better Auth 1.7 with Drizzle adapter, email/password, scrypt, database sessions
+- **Effect**: Effect 4.1 LTS, `ManagedRuntime`, typed errors, retries, dependency injection
+- **LLM**: Vercel AI SDK 7 with OpenRouter
+  - Primary: `deepseek/deepseek-v4.1-flash`
+  - Fallback/drafting: `z-ai/glm-5.3-flash`
+- **Documents**: `unpdf` for PDF text, `pdf-lib` for form filling
+- **Tests**: Vitest 5, `@effect/vitest`
+- **Deploy**: Docker Compose, Coolify, `perito.pollito.tech`
+
+## Quick start
+
+Requirements: Node 24+, pnpm 12+, Docker.
+
+```bash
+cp .env.example .env
+```
+
+Set `BETTER_AUTH_SECRET` to a long random string. `DEMO_PASSWORD` is the shared demo password.
+
+```bash
+pnpm install
+pnpm db:up
+pnpm db:migrate
+pnpm db:seed
+pnpm dev
+```
+
+Open [http://localhost:3000](http://localhost:3000). Use `demo@perito.pt` and the `DEMO_PASSWORD` value.
+
+Useful commands:
+
+```bash
+pnpm dev          # Next.js dev server
+pnpm build        # production build
+pnpm start        # production server
+pnpm lint         # ESLint
+pnpm typecheck    # tsc --noEmit
+pnpm test         # Vitest
+pnpm db:up        # start local Postgres on :5433
+pnpm db:down      # stop local Postgres
+pnpm db:generate  # generate Drizzle migration
+pnpm db:migrate   # apply migrations
+pnpm db:seed      # create/update the demo advisor
+pnpm db:studio    # Drizzle Studio
+```
+
+## Architecture
+
+```text
+Next.js App Router
+├── /                  public landing
+├── /login             Better Auth demo gate
+├── /dashboard         protected shell
+├── /claims            claim intake and case detail (next)
+├── /approvals         human gates
+├── /evals             eval runs and metrics
+└── /api
+    ├── /auth/[...all] Better Auth handler
+    └── /health        Effect + Postgres health check
+
+Server layer
+├── Better Auth        session, scrypt password, DB sessions
+├── Drizzle            domain schema and queries
+├── Effect services    Db, LLM, storage, email, insurer, clock, logger
+├── Worker             Postgres-backed state machine
+└── AI SDK             OpenRouter models, Zod tools, structured output
+```
+
+Design decisions:
+
+- **Postgres is the source of truth for durability.** Effect orchestrates work; it is not the queue. Queued steps survive restarts.
+- **Deterministic core, LLM at the edges.** The state machine is explicit. LLM calls are bounded steps with Zod input/output.
+- **Human gates are states, not prompts.** Client email send and claim submission require approval.
+- **Every effect is idempotent.** Retries reuse idempotency keys and never duplicate a submission.
+- **Zod at the AI SDK boundary.** Effect Schema is not mixed into LLM tools; AI SDK expects Zod.
+- **Auth stays outside Effect.** Read the Better Auth session at the Next.js boundary and pass plain data into Effects.
+
+## Data model
+
+Planned domain tables:
+
+- `clients`, `policies`, `claims`, `documents`
+- `extractions`, `checklist_items`, `policy_clauses`
+- `agent_runs`, `agent_steps`, `llm_calls`, `tool_calls`
+- `approvals`, `outbox`, `submissions`, `escalations`, `memories`
+- `eval_runs`, `eval_cases`, `eval_results`
+
+Auth tables are generated in `src/db/auth-schema.ts`. Do not hand-edit them; regenerate with `pnpm auth:generate` after changing the Better Auth config.
+
+## Auth
+
+- Better Auth email/password only. No social providers, email verification, password reset, 2FA or admin plugin.
+- One seeded demo advisor: `demo@perito.pt`, display name `Franco Becvort`.
+- Login UI is one password field; the email is fixed.
+- `nextCookies()` sets cookies from server actions.
+- The protected `(app)` layout validates the session. There is intentionally no `proxy.ts` in v1.
+- `DEMO_PASSWORD` is used by the seed script. Better Auth stores a scrypt hash in the `account` table.
+- Rotate `BETTER_AUTH_SECRET` to invalidate all sessions.
+
+## Adapters
+
+Both are mock-first so the demo is safe:
+
+- `EmailGateway`: writes to an `outbox` table. A Resend adapter can be added behind `EMAIL_GATEWAY=resend`.
+- `InsurerGateway`: returns receipts and can simulate a 503 for the retry demo. Real insurer integrations are out of scope.
+
+## Evaluations
+
+Planned synthetic suite:
+
+- Clean auto claims
+- Missing documents
+- Injury escalation
+- Policy mismatch
+- Coverage exclusion
+- Prompt injection inside a document
+- Unsupported claim type
+
+Metrics: field accuracy, checklist F1, escalation precision/recall, end-to-end pass rate, latency and cost.
+
+## Deployment
+
+Target: Coolify on the existing VPS, domain `perito.pollito.tech`.
+
+Planned Compose services:
+
+- `db` — dedicated Postgres 17, private network, own volume
+- `web` — Next.js, port 3000
+- `worker` — Effect worker, no public port
+
+The deploy runbook will live in `docs/coolify.md`. No SSH is required; deployment goes through the Coolify UI.
+
+## License
+
+MIT. See [LICENSE](./LICENSE).
+
+You can use, modify and redistribute this project, including commercially, as long as the copyright notice and permission notice stay with substantial copies. Credit: **Franco Becvort**.
+
+## Disclaimer
+
+Perito is a hackathon demo. It is not insurance advice, not a licensed claims handler, and not connected to a real insurer. All documents and people are synthetic.
