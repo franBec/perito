@@ -14,7 +14,11 @@ describe("delivery boundaries", () => {
   });
 
   it("keeps the Effect runtime out of React components", () => {
-    const offenders = [...sourceFiles("src/app"), ...sourceFiles("src/components")]
+    const offenders = [
+      ...sourceFiles("src/app"),
+      ...sourceFiles("src/components"),
+      ...sourceFiles("src/features"),
+    ]
       .filter((file) => file.endsWith(".tsx"))
       .filter((file) => textOf(file).includes("@/effect/runtime"));
 

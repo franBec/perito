@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate and the claim detail read path work. The worker, intake pipeline, evals and deployment runbook are next.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path and the durable worker/job queue work. The intake pipeline, evals and deployment runbook are next.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -50,8 +50,12 @@ pnpm test:arch
 pnpm test:bdd
 pnpm test:bdd:smoke
 pnpm test:bdd:prod
+pnpm test:worker       # real-DB queue/worker smoke
 pnpm verify            # lint + typegen + typecheck + arch + unit
-pnpm verify:full       # verify + build + test DB reset + BDD
+pnpm verify:full       # verify + build + test DB reset + worker smoke + BDD
+pnpm worker            # local worker process
+pnpm worker:dev        # local worker with watch
+pnpm job:enqueue       # enqueue a test job
 pnpm db:up
 pnpm db:down
 pnpm db:generate
@@ -85,15 +89,18 @@ Copy `.env.example` to `.env`. Required:
 - `OPENROUTER_API_KEY` (once the agent pipeline is wired)
 - `OPENROUTER_MODEL_PRIMARY=deepseek/deepseek-v4.1-flash`
 - `OPENROUTER_MODEL_FALLBACK=z-ai/glm-5.3-flash`
+- `WORKER_POLL_MS`, `WORKER_LEASE_MS`, `WORKER_BACKOFF_BASE_MS`, `WORKER_BACKOFF_MAX_MS` (defaults work locally)
+- `WORKER_ID` (optional; defaults to host, pid and a random suffix)
 
 Never commit `.env`. `.env.example` is committed.
 
 ## Architecture rules
 
 1. **Postgres is durability.** The worker state machine persists every step. Effect is the in-process runtime, not the queue.
-2. **Deterministic core, LLM at the edges.** LLM calls only inside bounded steps with Zod schemas. No free-form agent loop controlling side effects.
-3. **Zod is the single schema layer.** Use Zod for AI SDK tools, structured output, forms and server actions. Do not introduce Effect Schema for the same data.
-4. **Hexagonal modules, Effect composition.**
+2. **The worker shares the composition root.** Next and `src/worker` use `AppLayer` and `runEffect`. `src/composition/app-layer.ts` is not `server-only`; the policy test keeps the runtime out of `.tsx` files. `src/worker` never imports `@/db`, Drizzle or feature adapters.
+3. **Deterministic core, LLM at the edges.** LLM calls only inside bounded steps with Zod schemas. No free-form agent loop controlling side effects.
+4. **Zod is the single schema layer.** Use Zod for AI SDK tools, structured output, forms and server actions. Do not introduce Effect Schema for the same data.
+5. **Hexagonal modules, Effect composition.**
    - `src/features/<feature>/domain` — pure rules. No React, Next, Effect, Drizzle or DB.
    - `src/features/<feature>/application` — use cases, ports, DTOs. No Next, React, Drizzle or DB.
    - `src/features/<feature>/ui` — feature components. No adapters, DB or Drizzle.
@@ -104,14 +111,14 @@ Never commit `.env`. `.env.example` is committed.
    - `src/effect/services/*` — shared infrastructure services: `Db`, `Clock`, `Logger`.
    - `src/db/*` — Drizzle schema and client only.
    - Cross-feature integrations (LLM, email, insurer, storage) are their own `src/features/<capability>` slices with their own ports and adapters. Do not create a global `src/adapters` ring.
-5. **Auth stays outside Effect.** Read the Better Auth session in server components/actions, pass plain data into Effects.
-6. **Human gates are states.** Sending a client email and submitting a claim require approval. Never auto-send.
-7. **Idempotency.** Every outbound effect has an idempotency key. Retries must not duplicate a submission.
-8. **No PII in prompts.** Redact NIF, phone, email and plate before model calls; restore after. Use synthetic data in the demo.
-9. **Citations required.** Any coverage answer must cite a policy clause and page. Low confidence escalates.
-10. **Shadcn imports use `cn` from the `cn` package.** UI components in `src/components/ui` import `cn` from `"cn"`; do not churn them to `@/lib/utils`.
-11. **The DB schema never reaches the UI.** Drizzle types and row shapes stay in `src/db` and feature adapters. UI receives DTOs from `application/dto.ts`.
-12. **Errors are mapped at the boundary.** Server actions return `ActionResult<T>`. Route handlers return RFC 9457 `application/problem+json`. UI receives `AppErrorShape`. Never leak a cause, stack or database message.
+6. **Auth stays outside Effect.** Read the Better Auth session in server components/actions, pass plain data into Effects.
+7. **Human gates are states.** Sending a client email and submitting a claim require approval. Never auto-send.
+8. **Idempotency.** Every outbound effect has an idempotency key. Retries must not duplicate a submission.
+9. **No PII in prompts.** Redact NIF, phone, email and plate before model calls; restore after. Use synthetic data in the demo.
+10. **Citations required.** Any coverage answer must cite a policy clause and page. Low confidence escalates.
+11. **Shadcn imports use `cn` from the `cn` package.** UI components in `src/components/ui` import `cn` from `"cn"`; do not churn them to `@/lib/utils`.
+12. **The DB schema never reaches the UI.** Drizzle types and row shapes stay in `src/db` and feature adapters. UI receives DTOs from `application/dto.ts`.
+13. **Errors are mapped at the boundary.** Server actions return `ActionResult<T>`. Route handlers return RFC 9457 `application/problem+json`. UI receives `AppErrorShape`. Never leak a cause, stack or database message.
 
 Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.md`.
 
@@ -252,6 +259,12 @@ Full process: `docs/pr-workflow.md`.
 - MIT license. Keep the copyright notice.
 
 ## Known gotchas
+
+- The worker is local-only until Slice 16 adds the Compose service. `pnpm worker` uses `tsx --env-file-if-exists=.env`; keep `dotenv` imports out of `src/worker` because depcruise bans dev dependencies in `src`.
+- Job delivery is at-least-once. An expired lease lets a second worker retry. Handlers with outbound effects must be idempotent.
+- `pnpm test:worker` refuses a database whose name does not end in `_test` or `_e2e`.
+- `scripts/worker-smoke.ts` sets `process.env.DATABASE_URL` before dynamic-importing `src`; static imports would read env too early.
+- `jobs.claim_id` is nullable so test `echo`/`fail` jobs exist without a claim.
 
 - `pnpm-workspace.yaml` allows the `esbuild` build script. Without it, `tsx`, `vitest` and `drizzle-kit` fail.
 - `scripts/seed.ts` must call `client.end()` or the process hangs.

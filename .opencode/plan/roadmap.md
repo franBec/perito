@@ -39,10 +39,12 @@ Done:
 - Deterministic demo seed for Marta Silva, policy `AP-2024-88421`, plate `AA-12-BB`, shared by local and production seeds.
 - `/claims/[id]` read path through the claims feature module, Drizzle repository and `runQuery` boundary.
 - BDD flow `@flow:claim-detail` and production `@smoke` coverage.
+- Durable Postgres job queue and worker: `jobs` table, leases, exponential backoff, dead-letter, idempotent enqueue.
+- Claim state transition helper with atomic `case_events` writes.
+- Real-DB `pnpm test:worker` suite wired into CI `e2e`.
 
 Not done:
 
-- Worker and job queue.
 - Claim upload and storage.
 - PDF extraction.
 - Any LLM call.
@@ -50,7 +52,7 @@ Not done:
 - Trace viewer, evals, handover queue.
 - Live Coolify deployment verification and submission video.
 
-Next: **Slice 2 — Durable worker and job queue**.
+Next: **Slice 3 — Claim intake upload and storage**.
 
 ## Locked decisions
 
@@ -125,18 +127,14 @@ Rules:
 
 Auth tables already exist: `user`, `session`, `account`, `verification`.
 
+Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `case_events`, `jobs`.
+
 Domain tables to add:
 
-- `clients` — name, email, phone, NIF, notes
-- `policies` — client_id, insurer, policy_number, plate, coverage JSON, franquia, dates
-- `claims` — client_id, policy_id, state, claim_type, summary, version, attempts
-- `documents` — claim_id, kind, filename, mime, storage_key, page_count
 - `document_pages` — document_id, page_number, text
 - `extractions` — claim_id, document_id, field, value, page, quote, confidence
 - `checklist_items` — claim_id, key, label, required, status, evidence
 - `policy_clauses` — policy_id, clause_ref, page, text (optional if full-context works)
-- `jobs` — case_id, step, status, attempts, run_after, lease_until, idempotency_key, error
-- `case_events` — claim_id, actor, type, payload, prev_hash, hash, created_at
 - `agent_runs` — claim_id, state, model, started_at, finished_at, cost
 - `agent_steps` — run_id, name, status, input, output, error, latency
 - `llm_calls` — run_id, step, model, prompt_version, tokens, cost, request, response
@@ -155,7 +153,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 0 — Scaffold
 - [x] Slice 0.5 — Engineering guardrails
 - [x] Slice 1 — Domain schema and demo seed
-- [ ] Slice 2 — Durable worker and job queue
+- [x] Slice 2 — Durable worker and job queue
 - [ ] Slice 3 — Claim intake upload and storage
 - [ ] Slice 4 — PDF text extraction and document pages
 - [ ] Slice 5 — LLM service and citation-backed extraction
@@ -249,6 +247,8 @@ Acceptance met: `pnpm verify`, `pnpm test:bdd`, `pnpm build`, clean test DB seed
 
 ### Slice 2 — Durable worker and job queue
 
+Status: done. Migration `drizzle/0002_fine_the_fallen.sql`.
+
 Goal: a Postgres-backed worker that can run and retry steps without losing state.
 
 Build:
@@ -269,6 +269,8 @@ Acceptance:
 - Restarting the worker resumes queued work.
 - No duplicate processing under two workers.
 - Unit tests cover the state transition map and retry classification.
+
+Acceptance met: `pnpm test:worker` passes 8/8 against `perito_e2e`; `pnpm verify`, `pnpm test:bdd` and `pnpm build` pass. CI `e2e` runs `pnpm test:worker` after the test DB reset.
 
 ### Slice 3 — Claim intake upload and storage
 
@@ -676,6 +678,10 @@ pnpm start
 pnpm lint
 pnpm typecheck
 pnpm test
+pnpm test:worker
+pnpm worker
+pnpm worker:dev
+pnpm job:enqueue
 pnpm db:up
 pnpm db:down
 pnpm db:generate
@@ -688,8 +694,6 @@ pnpm auth:generate
 Add later:
 
 ```bash
-pnpm worker:dev
-pnpm worker
 pnpm eval
 pnpm eval:mock
 pnpm test:e2e
