@@ -109,6 +109,17 @@ pnpm record:flow @flow:name
 
 Architecture and workflow: `docs/architecture.md` and `docs/pr-workflow.md`.
 
+## Workflow
+
+`main` is protected. Every change lands through a PR and the `ci-gate` check.
+
+- `feature/<epoch>-<slug>`: full PR template, Mermaid flow diagrams, recording, full BDD.
+- `fix/<epoch>-<slug>`: short PR body, `verify` plus smoke BDD.
+- Markdown-only changes: `ci-gate` passes without the heavy jobs.
+
+Start a branch with `pnpm feature:branch "slug"` or `pnpm fix:branch "slug"`.
+
+
 ## Architecture
 
 ```text
