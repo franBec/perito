@@ -154,6 +154,45 @@ browser form -> POST /api/claims (nodejs, multipart)
   needs storage. Then it moves to `features/storage` with its own port. This is
   a deliberate deviation from the integration guideline above.
 
+## PDF text extraction
+
+Every PDF becomes page-addressable text after intake. Extraction runs in the
+worker, not in the request.
+
+```text
+browser upload -> createClaimFromPacket
+               -> claims transaction: claim, documents, CLAIM_RECEIVED, jobs
+               -> worker claims extract-document-pages
+               -> DocumentStorage.read
+               -> PdfTextExtractor (unpdf, lazy import)
+               -> document_pages + documents.page_count
+               -> DOCUMENT_PAGES_EXTRACTED
+```
+
+- One `extract-document-pages` job per PDF. The idempotency key is
+  `extract-document-pages:{documentId}` and `maxAttempts` is 3.
+- The job row commits with the claim, documents and `CLAIM_RECEIVED` event. No
+  enqueue-after-commit path exists.
+- `document_pages` stores one row per page: 1-based `page_number`, full `text`
+  and `char_count`. NUL bytes are stripped before insert.
+- `documents.extraction_status` moves `PENDING -> READY` or `FAILED`.
+  `documents.page_count` is set on success and cleared on failure.
+- Encrypted, broken and unreadable PDFs become a failed document, write a
+  `DOCUMENT_EXTRACTION_FAILED` case event as `worker` and fail the job with a
+  terminal `DocumentExtractionError`. The job dead-letters; the worker loop
+  stays alive.
+- A `READY` document short-circuits repeated jobs and returns its page count.
+- Non-PDF documents get no job and stay `PENDING`. The extraction status is
+  PDF-only; consumers filter `mime = application/pdf`.
+- The detail page shows page numbers, character counts and a 400-character
+  preview. It is a server component and renders text with
+  `whitespace-pre-wrap`.
+- No OCR and no page rendering. A scanned PDF has empty page text.
+- Extraction stays in `features/claims` because documents belong to the claim
+  aggregate. Move it to its own slice only when a second consumer exists.
+- The worker is local-only until Slice 16 adds the Compose service. Production
+  PDFs stay `PENDING` until then.
+
 ## Tests
 
 - `pnpm test:unit`: pure domain logic, adapter mapping, retry classification.
@@ -168,6 +207,16 @@ real database. Unit tests are for pure logic and adapters.
 E2E uses a separate `perito_e2e` database on port `5433`. The reset script
 refuses a name that does not end in `_test` or `_e2e`. Feature adapters are
 selected by environment: mock email, mock insurer, fixture LLM.
+
+`e2e/global-setup.ts` starts a real worker for the browser suite against
+`DATABASE_URL_TEST ?? DATABASE_URL`, with the same `_test`/`_e2e` guard. It
+skips when `PW_BASE_URL` is set, so production smoke never starts a local
+worker. Teardown sends SIGTERM to the worker process group, then SIGKILL after
+five seconds.
+
+Worker handlers are typed as `JobHandlers<AppServices>`. `processNextJob` is
+generic over the handler environment and defaults to `never`, so pure handler
+sets stay easy to test. Handlers never call `runEffect` themselves.
 
 ## Adding a feature
 

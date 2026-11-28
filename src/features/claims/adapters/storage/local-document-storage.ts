@@ -1,4 +1,4 @@
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { Effect, Layer } from "effect";
@@ -44,6 +44,20 @@ export const LocalDocumentStorageLive = Layer.succeed(DocumentStorage, {
       },
       catch: (cause) =>
         new InternalError({ message: "Could not store the packet", cause }),
+    }),
+
+  read: (storageKey) =>
+    Effect.tryPromise({
+      try: async () => {
+        const target = resolveStoragePath(storageKey);
+
+        return new Uint8Array(await readFile(target));
+      },
+      catch: (cause) =>
+        new InternalError({
+          message: "Could not read the stored file",
+          cause,
+        }),
     }),
 
   remove: (storageKeys) =>

@@ -43,17 +43,19 @@ Done:
 - Claim state transition helper with atomic `case_events` writes.
 - Real-DB `pnpm test:worker` suite wired into CI `e2e`.
 - Claim intake and local document storage: `/claims` list, `/claims/new` form, multipart `POST /api/claims`, four-file demo packet, documents on the detail page.
-- BDD flow `@flow:claim-intake`.
+- PDF text extraction: one worker job per PDF, `document_pages`, document status, page counts and previews on the detail page.
+- Broken PDFs become failed documents, write a case event and dead-letter the job without stopping the worker.
+- BDD flow `@flow:claim-intake` and `@flow:document-extraction`.
 
 Not done:
 
-- PDF extraction.
 - Any LLM call.
 - Checklist, email draft, approvals, coverage, form fill, submission.
 - Trace viewer, evals, handover queue.
 - Live Coolify deployment verification and submission video.
+- Production worker service; PDFs stay `PENDING` in production until Slice 16.
 
-Next: **Slice 4 — PDF text extraction and document pages**.
+Next: **Slice 5 — LLM service and citation-backed extraction**.
 
 ## Locked decisions
 
@@ -128,11 +130,10 @@ Rules:
 
 Auth tables already exist: `user`, `session`, `account`, `verification`.
 
-Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `case_events`, `jobs`.
+Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`.
 
 Domain tables to add:
 
-- `document_pages` — document_id, page_number, text
 - `extractions` — claim_id, document_id, field, value, page, quote, confidence
 - `checklist_items` — claim_id, key, label, required, status, evidence
 - `policy_clauses` — policy_id, clause_ref, page, text (optional if full-context works)
@@ -156,7 +157,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 1 — Domain schema and demo seed
 - [x] Slice 2 — Durable worker and job queue
 - [x] Slice 3 — Claim intake upload and storage
-- [ ] Slice 4 — PDF text extraction and document pages
+- [x] Slice 4 — PDF text extraction and document pages
 - [ ] Slice 5 — LLM service and citation-backed extraction
 - [ ] Slice 6 — Policy match
 - [ ] Slice 7 — Document checklist and missing-doc detection
@@ -300,6 +301,8 @@ Acceptance met: `pnpm verify`, `pnpm test:worker`, `pnpm test:bdd` and `pnpm bui
 
 ### Slice 4 — PDF text extraction and document pages
 
+Status: done. Migration `drizzle/0004_clever_leech.sql`.
+
 Goal: every PDF becomes page-addressable text for citations.
 
 Build:
@@ -318,6 +321,8 @@ Acceptance:
 - Case page shows “Page 1..N” and text preview.
 - Broken PDF escalates instead of crashing.
 - Unit test covers page splitting with a fixture.
+
+Acceptance met: `pnpm verify`, `pnpm test:worker` (9/9), `pnpm test:bdd` (9/9) and `pnpm build` pass. `@flow:document-extraction` covers the demo packet and the broken PDF. The worker-smoke suite proves the failed document, dead-lettered job, case event and worker survival. Production stays `PENDING` until the worker service lands in Slice 16.
 
 ### Slice 5 — LLM service and citation-backed extraction
 

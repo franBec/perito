@@ -3,10 +3,12 @@ export type {
   ClaimDetailClient,
   ClaimDetailPolicy,
   ClaimDocument,
+  ClaimDocumentPage,
   ClaimSummary,
 } from "./application/dto";
 export { createClaimFromPacket } from "./application/use-cases/create-claim-from-packet";
 export { createDemoClaim } from "./application/use-cases/create-demo-claim";
+export { extractDocumentPages } from "./application/use-cases/extract-document-pages";
 export { getClaimDetail } from "./application/use-cases/get-claim-detail";
 export { listClaims } from "./application/use-cases/list-claims";
 export { transitionClaim } from "./application/use-cases/transition-claim";

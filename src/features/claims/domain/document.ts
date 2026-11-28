@@ -13,6 +13,15 @@ export const DOCUMENT_KINDS = [
 
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
+export const DOCUMENT_EXTRACTION_STATUSES = [
+  "PENDING",
+  "READY",
+  "FAILED",
+] as const;
+
+export type DocumentExtractionStatus =
+  (typeof DOCUMENT_EXTRACTION_STATUSES)[number];
+
 export const DOCUMENT_KIND_LABELS = {
   EMAIL: "Email",
   POLICY: "Policy",

@@ -1,12 +1,16 @@
 import "dotenv/config";
 
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import path from "node:path";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { WorkerConfig } from "../src/worker/config";
 
 const TEST_CLAIM_ID = "55555555-5555-4555-8555-555555555555";
+const createdClaimIds: string[] = [];
+const uploadRoot = path.resolve(process.env.UPLOAD_DIR ?? "./uploads");
 
 function pickDatabaseUrl(): string {
   const url = process.env.DATABASE_URL_TEST ?? process.env.DATABASE_URL;
@@ -29,10 +33,12 @@ function pickDatabaseUrl(): string {
 process.env.DATABASE_URL = pickDatabaseUrl();
 
 const { db, client } = await import("../src/db");
-const { caseEvents, claims, jobs } = await import("../src/db/schema");
+const { caseEvents, claims, documents, jobs } = await import("../src/db/schema");
 const { runEffect } = await import("../src/effect/runtime");
 const { enqueueJob } = await import("../src/features/jobs");
-const { transitionClaim } = await import("../src/features/claims");
+const { createClaimFromPacket, transitionClaim } = await import(
+  "../src/features/claims"
+);
 const { runWorkerOnce } = await import("../src/worker/run");
 const { workerHandlers } = await import("../src/worker/handlers");
 
@@ -60,6 +66,12 @@ async function getJob(id: string) {
 
 async function cleanup() {
   await db.delete(jobs);
+
+  for (const claimId of createdClaimIds.splice(0)) {
+    await db.delete(claims).where(eq(claims.id, claimId));
+    await rm(path.join(uploadRoot, claimId), { recursive: true, force: true });
+  }
+
   await db.delete(caseEvents).where(eq(caseEvents.claimId, TEST_CLAIM_ID));
   await db.delete(claims).where(eq(claims.id, TEST_CLAIM_ID));
 }
@@ -309,7 +321,110 @@ async function enqueueIsIdempotent() {
   assert(rows[0].status === "PENDING", `expected PENDING, got ${rows[0].status}`);
 }
 
+async function brokenPdfDeadLettersAndWorkerSurvives() {
+  const created = await runEffect(
+    createClaimFromPacket({
+      emailSubject: "Smoke broken PDF",
+      files: [
+        {
+          filename: "broken.pdf",
+          data: new TextEncoder().encode("%PDF-1.7\n"),
+          kind: "OTHER",
+        },
+      ],
+      limits: { maxFileBytes: 1024, maxTotalBytes: 2048 },
+      actor: "smoke",
+      now: new Date(),
+    }),
+  );
+
+  createdClaimIds.push(created.id);
+
+  const [document] = await db
+    .select()
+    .from(documents)
+    .where(eq(documents.claimId, created.id));
+
+  assert(document !== undefined, "broken PDF document row is missing");
+
+  const [job] = await db
+    .select()
+    .from(jobs)
+    .where(
+      eq(jobs.idempotencyKey, `extract-document-pages:${document.id}`),
+    );
+
+  assert(job !== undefined, "extraction job row is missing");
+  assert(job.status === "PENDING", `expected PENDING, got ${job.status}`);
+
+  const result = await runWorkerOnce(config("smoke-broken-pdf"), workerHandlers);
+
+  assert(result.processed, "broken PDF job was not processed");
+  assert(result.outcome === "DEAD", `expected DEAD, got ${result.outcome}`);
+
+  const row = await getJob(job.id);
+  assert(row !== null, "broken PDF job row is missing");
+  assert(row.status === "DEAD", `expected DEAD, got ${row.status}`);
+  assert(row.attempts === 1, `expected attempts 1, got ${row.attempts}`);
+  assert(
+    row.lastError === "The PDF is broken or unreadable.",
+    `unexpected last_error: ${row.lastError}`,
+  );
+
+  const [documentRow] = await db
+    .select()
+    .from(documents)
+    .where(eq(documents.id, document.id));
+
+  assert(documentRow !== undefined, "broken PDF document row disappeared");
+  assert(
+    documentRow.extractionStatus === "FAILED",
+    `expected FAILED, got ${documentRow.extractionStatus}`,
+  );
+  assert(
+    documentRow.extractionError === "The PDF is broken or unreadable.",
+    `unexpected extraction_error: ${documentRow.extractionError}`,
+  );
+  assert(documentRow.pageCount === null, "failed document kept a page count");
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(
+      and(
+        eq(caseEvents.claimId, created.id),
+        eq(caseEvents.type, "DOCUMENT_EXTRACTION_FAILED"),
+      ),
+    );
+
+  assert(events.length === 1, `expected 1 extraction event, got ${events.length}`);
+  assert(events[0].actor === "worker", `unexpected actor: ${events[0].actor}`);
+  assert(events[0].payload.reason === "BROKEN", "event reason mismatch");
+
+  const echo = await runEffect(
+    enqueueJob({
+      step: "echo",
+      payload: { after: "broken-pdf" },
+      idempotencyKey: `smoke-after-broken-pdf-${randomUUID()}`,
+      now: new Date(),
+    }),
+  );
+
+  const after = await runWorkerOnce(
+    config("smoke-after-broken-pdf"),
+    workerHandlers,
+  );
+
+  assert(after.processed, "worker stopped after the broken PDF");
+  assert(after.outcome === "COMPLETED", `expected COMPLETED, got ${after.outcome}`);
+
+  const echoRow = await getJob(echo.id);
+  assert(echoRow !== null, "echo job row is missing");
+  assert(echoRow.status === "COMPLETED", `expected COMPLETED, got ${echoRow.status}`);
+}
+
 const cases: readonly [string, () => Promise<void>][] = [
+  ["broken PDF dead-letters and the worker survives", brokenPdfDeadLettersAndWorkerSurvives],
   ["echo completes", echoCompletes],
   ["fail retries then dead-letters", failRetriesThenDeadLetters],
   ["terminal failure dead-letters immediately", terminalFailureDeadLetters],

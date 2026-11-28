@@ -225,6 +225,24 @@ export function createClaimFromPacket(input: {
       });
     }
 
+    const jobs: Array<{
+      id: string;
+      step: "extract-document-pages";
+      payload: { documentId: string };
+      idempotencyKey: string;
+    }> = [];
+
+    for (const document of documents) {
+      if (document.mime === "application/pdf") {
+        jobs.push({
+          id: randomUUID(),
+          step: "extract-document-pages",
+          payload: { documentId: document.id },
+          idempotencyKey: `extract-document-pages:${document.id}`,
+        });
+      }
+    }
+
     return yield* repository
       .createWithDocuments({
         claim: {
@@ -253,6 +271,7 @@ export function createClaimFromPacket(input: {
           },
           now: input.now,
         },
+        jobs,
       })
       .pipe(
         Effect.catchEager((error: AppError) =>

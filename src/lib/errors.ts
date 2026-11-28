@@ -112,6 +112,17 @@ export class InternalError extends Data.TaggedError("InternalError")<{
   readonly retryable = false as const;
 }
 
+export class DocumentExtractionError extends Data.TaggedError(
+  "DocumentExtractionError",
+)<{
+  message: string;
+  reason: "ENCRYPTED" | "BROKEN" | "UNSUPPORTED" | "READ_FAILED";
+  cause?: unknown;
+}> {
+  readonly code = "INTERNAL" as const;
+  readonly retryable = false as const;
+}
+
 export function isAppError(value: unknown): value is AppError {
   if (typeof value !== "object" || value === null) {
     return false;

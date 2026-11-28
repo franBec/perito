@@ -28,6 +28,7 @@ const timeout = Number(process.env.PW_TIMEOUT ?? 30_000);
 export default defineConfig({
   testDir,
   outputDir: "test-results",
+  globalSetup: "./e2e/global-setup.ts",
   fullyParallel: false,
   workers: 1,
   forbidOnly: isCi,

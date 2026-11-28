@@ -6,11 +6,11 @@ import type { Job } from "../../domain/job";
 import { backoffDelayMs, shouldRetry } from "../../domain/retry";
 import { JobsRepository } from "../ports/jobs-repository";
 
-export type JobHandler = (
+export type JobHandler<R = never> = (
   job: Job,
-) => Effect.Effect<unknown, AppError, never>;
+) => Effect.Effect<unknown, AppError, R>;
 
-export type JobHandlers = Record<string, JobHandler>;
+export type JobHandlers<R = never> = Record<string, JobHandler<R>>;
 
 export type JobRunResult =
   | { processed: false }
@@ -21,14 +21,14 @@ export type JobRunResult =
       error?: string;
     };
 
-export function processNextJob(input: {
+export function processNextJob<R = never>(input: {
   workerId: string;
-  handlers: JobHandlers;
+  handlers: JobHandlers<R>;
   now: Date;
   leaseMs: number;
   backoffBaseMs: number;
   backoffMaxMs: number;
-}): Effect.Effect<JobRunResult, AppError, JobsRepository> {
+}): Effect.Effect<JobRunResult, AppError, JobsRepository | R> {
   return Effect.gen(function* () {
     const repository = yield* JobsRepository;
     const job = yield* repository.claimNext({

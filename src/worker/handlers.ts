@@ -1,9 +1,16 @@
 import { Effect } from "effect";
+import { z } from "zod";
 
+import type { AppServices } from "@/effect/runtime";
+import { extractDocumentPages } from "@/features/claims";
 import type { JobHandlers } from "@/features/jobs";
-import { UpstreamError } from "@/lib/errors";
+import { InternalError, UpstreamError } from "@/lib/errors";
 
-export const workerHandlers: JobHandlers = {
+const extractionPayloadSchema = z.object({
+  documentId: z.string().min(1),
+});
+
+export const workerHandlers: JobHandlers<AppServices> = {
   echo: (job) => Effect.succeed(job.payload),
 
   fail: () =>
@@ -23,4 +30,19 @@ export const workerHandlers: JobHandlers = {
         retryable: false,
       }),
     ),
+
+  "extract-document-pages": (job) => {
+    const parsed = extractionPayloadSchema.safeParse(job.payload);
+
+    if (!parsed.success) {
+      return Effect.fail(
+        new InternalError({ message: "Invalid extraction job payload" }),
+      );
+    }
+
+    return extractDocumentPages({
+      documentId: parsed.data.documentId,
+      now: new Date(),
+    }).pipe(Effect.asVoid);
+  },
 };

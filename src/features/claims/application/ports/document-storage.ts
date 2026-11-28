@@ -19,6 +19,8 @@ export interface DocumentStorageShape {
   }): Effect.Effect<{ storageKey: string }, AppError>;
 
   remove(storageKeys: readonly string[]): Effect.Effect<void, never>;
+
+  read(storageKey: string): Effect.Effect<Uint8Array, AppError>;
 }
 
 export class DocumentStorage extends Context.Service<

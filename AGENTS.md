@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, and claim intake with local document storage work. PDF extraction, evals and the deployment runbook are next.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, and PDF text extraction into page rows work. Evals and the deployment runbook are next. The worker is local-only until Slice 16 adds the Compose service.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -155,6 +155,20 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - `loadDemoPacketAction` creates a claim from `assets/demo-packet`. Regenerate the files with `pnpm demo:packet`.
 - Keep the local storage adapter inside `features/claims` until a second feature needs storage.
 
+## Extraction notes
+
+- `createWithDocuments` inserts one `extract-document-pages` job per PDF in the same transaction as the claim, documents and `CLAIM_RECEIVED` event.
+- The job idempotency key is `extract-document-pages:{documentId}`. `maxAttempts` is 3.
+- `extractDocumentPages` reads bytes through `DocumentStorage.read`, calls `PdfTextExtractor`, and writes `document_pages` plus the document status in one transaction.
+- `documents.extraction_status` is `PENDING`, `READY` or `FAILED`. `READY` short-circuits a repeated job.
+- Encrypted, broken and unreadable PDFs become `FAILED`, write `DOCUMENT_EXTRACTION_FAILED` with actor `worker`, and fail with a terminal `DocumentExtractionError`. The job dead-letters; the worker loop survives.
+- Non-PDF documents get no job and stay `PENDING`. Filter `mime = application/pdf` when checking extraction readiness.
+- Strip NUL bytes before storing page text. Postgres rejects `\u0000`.
+- The detail page shows page numbers, char counts and 400-character previews. No full text is sent to the UI.
+- No OCR and no page rendering. Scanned PDFs have empty page text.
+- Extraction stays inside `features/claims` until a second consumer exists.
+- Production has no worker service until Slice 16. Live PDFs stay `PENDING` until then.
+
 ## Effect notes
 
 - Effect 4 uses `Context.Service`, not `Context.Tag`.
@@ -197,7 +211,7 @@ A second seeded case escalates on injury.
 
 ## Data model
 
-Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `case_events`.
+Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`.
 
 Planned domain tables: `extractions`, `checklist_items`, `policy_clauses`, `agent_runs`, `agent_steps`, `llm_calls`, `tool_calls`, `approvals`, `outbox`, `submissions`, `escalations`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
 
@@ -230,6 +244,7 @@ GitHub secrets: `COOLIFY_HOST`, `COOLIFY_DEPLOY_UUID`, `COOLIFY_API_TOKEN`,
 - `pnpm verify` — lint, typecheck, arch, unit.
 - No service tests with mocked repositories. BDD covers use cases through the real database.
 - BDD features live in `e2e/features`, steps in `e2e/steps`. Tag flows with `@flow:<name>` and critical scenarios with `@smoke`.
+- `e2e/global-setup.ts` starts a worker for the browser suite against `DATABASE_URL_TEST ?? DATABASE_URL`. It skips when `PW_BASE_URL` is set. Do not add the worker as a second `webServer`; it has no readiness URL.
 - E2E runs on port `3100` against `perito_e2e`, never the dev database.
 - `scripts/db-test-reset.ts` refuses a database name that does not end in `_test` or `_e2e`.
 - Third parties are adapters selected by env: mock email, mock insurer, fixture LLM.
@@ -276,6 +291,10 @@ Full process: `docs/pr-workflow.md`.
 
 - The worker is local-only until Slice 16 adds the Compose service. `pnpm worker` uses `tsx --env-file-if-exists=.env`; keep `dotenv` imports out of `src/worker` because depcruise bans dev dependencies in `src`.
 - Job delivery is at-least-once. An expired lease lets a second worker retry. Handlers with outbound effects must be idempotent.
+- `JobHandler<R>` is generic and defaults to `never`. `workerHandlers` is `JobHandlers<AppServices>`. Never call `runEffect` inside a handler.
+- The BDD global setup kills the worker process group. Killing only `pnpm` leaves the `tsx` child alive and polling.
+- `unpdf` loads through a dynamic import inside the adapter. Keep it out of the application layer. If Next bundling breaks, add `serverExternalPackages: ["unpdf"]` and document it.
+- A broken or encrypted PDF is a terminal extraction failure. Do not turn it into a retry loop.
 - `pnpm test:worker` refuses a database whose name does not end in `_test` or `_e2e`.
 - `scripts/worker-smoke.ts` sets `process.env.DATABASE_URL` before dynamic-importing `src`; static imports would read env too early.
 - `jobs.claim_id` is nullable so test `echo`/`fail` jobs exist without a claim.

@@ -42,7 +42,7 @@ Scaffold plus engineering guardrails. What works today:
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, prepared for PT-PT client communications.
 
-Next: claim domain schema, PDF ingestion, extraction with citations, checklist, approvals, coverage check, form fill, submission, traces and evals.
+Next: citation-backed field extraction, checklist, approvals, coverage check, form fill, submission, traces and evals.
 
 ## Tech stack
 
