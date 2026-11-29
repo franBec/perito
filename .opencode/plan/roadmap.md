@@ -50,6 +50,9 @@ Done:
 - LLM service and citation-backed claim facts: redacted page prompt, fixture and OpenRouter adapters, repair/retry/fallback, citation validation, `extractions` and an `agent_runs`/`agent_steps`/`llm_calls` trace.
 - Facts table with sortable columns, citation links, quote panels and confidence badges; collapsed trace card; document viewer route for full page text.
 - BDD flow `@flow:fact-extraction`; worker smoke stays fixture-only.
+- Deterministic policy match: policy number, then NIF, then name + plate; unmatched claims go to `NEEDS_HUMAN` with `UNMATCHED_POLICY`.
+- Coverage clause map: `policy_clauses`, `policy-clauses/v1`, fixture and OpenRouter adapters, quote and clause-number validation, per-run trace.
+- Policy card with insurer, number, plate, franquia, period, match method and cited clauses; `@flow:policy-match`.
 
 Not done:
 
@@ -58,7 +61,7 @@ Not done:
 - Live Coolify deployment verification and submission video.
 - Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 6 — Policy match**.
+Next: **Slice 7 — Document checklist and missing-doc detection**.
 
 ## Locked decisions
 
@@ -133,12 +136,11 @@ Rules:
 
 Auth tables already exist: `user`, `session`, `account`, `verification`.
 
-Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `agent_runs`, `agent_steps`, `llm_calls`.
+Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `agent_runs`, `agent_steps`, `llm_calls`.
 
 Domain tables to add:
 
 - `checklist_items` — claim_id, key, label, required, status, evidence
-- `policy_clauses` — policy_id, clause_ref, page, text (optional if full-context works)
 - `tool_calls` — run_id, tool, input, output, error, latency
 - `approvals` — claim_id, type, payload, status, decided_by, decided_at
 - `outbox` — claim_id, to, subject, body, status, sent_at
@@ -158,7 +160,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 3 — Claim intake upload and storage
 - [x] Slice 4 — PDF text extraction and document pages
 - [x] Slice 5 — LLM service and citation-backed extraction
-- [ ] Slice 6 — Policy match
+- [x] Slice 6 — Policy match
 - [ ] Slice 7 — Document checklist and missing-doc detection
 - [ ] Slice 8 — Client email draft, approval, mock outbox, reply resume
 - [ ] Slice 9 — Coverage opinion and escalation rules
@@ -355,6 +357,8 @@ Acceptance met: `pnpm verify:full` passes (`pnpm test:worker` 9/9, `pnpm test:bd
 
 ### Slice 6 — Policy match
 
+Status: done. Migration `drizzle/0006_icy_squirrel_girl.sql`.
+
 Goal: match extracted facts to the policy and cite clauses.
 
 Build:
@@ -372,6 +376,8 @@ Acceptance:
 - Wrong policy number escalates.
 - Clause citations show page and quote.
 - No fabricated clause can pass the citation validator.
+
+Acceptance met: `pnpm verify`, `pnpm test:worker` (10/10) and `pnpm test:bdd` (12/12) pass. `@flow:policy-match` covers the demo packet (matched by policy number, five cited clauses across two pages, citation link and reload) and the wrong-policy-number packet (`NEEDS_HUMAN`, `UNMATCHED_POLICY`). Match is deterministic: `match_policy` is not an LLM tool. `policy_clauses` is claim-scoped so citation links stay inside the claim. The clause step keeps `MATCHED` on terminal model failure; Slice 9 must refuse a coverage answer without clauses. Production still has no worker, so live claims stay at `RECEIVED`.
 
 ### Slice 7 — Document checklist and missing-doc detection
 
@@ -715,7 +721,7 @@ pnpm test:e2e
 ## Open items
 
 - Keep `OPENROUTER_API_KEY` in local `.env` for live demo runs. BDD and CI never need it.
-- Prompt version `claim-facts/v1` is documented in `docs/architecture.md` and `AGENTS.md`. Bump it when the prompt changes.
+- Prompt versions `claim-facts/v1` and `policy-clauses/v1` are documented in `docs/architecture.md` and `AGENTS.md`. Bump them when the prompts change.
 - Generate the Atlântica claim form template when Slice 10 lands.
 - Write `docs/coolify.md` when Slice 16 starts.
 - Keep the demo password out of the repo; put it in the submission email and Coolify env.

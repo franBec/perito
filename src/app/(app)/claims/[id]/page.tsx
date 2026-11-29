@@ -21,20 +21,12 @@ import {
 import { runQuery } from "@/lib/query";
 
 import { ClaimFactsTable } from "./claim-facts-table";
+import { PolicyCard } from "./policy-card";
 import { TraceCard } from "./trace-card";
-
-const euro = new Intl.NumberFormat("en-GB", {
-  style: "currency",
-  currency: "EUR",
-});
 
 const sizeFormat = new Intl.NumberFormat("en-GB", {
   maximumFractionDigits: 1,
 });
-
-function formatFranquia(cents: number): string {
-  return euro.format(cents / 100);
-}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) {
@@ -126,13 +118,13 @@ function ExtractedFacts({
   state,
   facts,
   documents,
-  latestRun,
+  factsRun,
 }: {
   claimId: string;
   state: string;
   facts: ClaimFactView[];
   documents: ClaimDocument[];
-  latestRun: ClaimRunView | null;
+  factsRun: ClaimRunView | null;
 }) {
   const requiredFacts = facts.filter((fact) => fact.required);
   const requiredPresent = requiredFacts.filter(
@@ -160,10 +152,10 @@ function ExtractedFacts({
       </CardHeader>
       <CardContent>
         {facts.length === 0 ? (
-          latestRun?.status === "FAILED" ? (
+          factsRun?.status === "FAILED" ? (
             <p className="text-sm text-muted-foreground">
               Fact extraction failed:{" "}
-              {latestRun.error ?? "Unknown extraction error."}
+              {factsRun.error ?? "Unknown extraction error."}
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">
@@ -351,7 +343,9 @@ export default async function ClaimDetailPage({
             {claim.id}
           </p>
         </div>
-        <Badge variant="secondary">{claim.stateLabel}</Badge>
+        <Badge data-testid="claim-state" variant="secondary">
+          {claim.stateLabel}
+        </Badge>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -374,47 +368,36 @@ export default async function ClaimDetailPage({
 
         <Card>
           <CardHeader>
-            <CardTitle>Policy</CardTitle>
+            <CardTitle>Summary</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            {claim.policy ? (
-              <>
-                <DetailRow label="Insurer" value={claim.policy.insurer} />
-                <DetailRow
-                  label="Policy number"
-                  value={claim.policy.policyNumber}
-                />
-                <DetailRow label="Plate" value={claim.policy.plate} />
-                <DetailRow
-                  label="Franquia"
-                  value={formatFranquia(claim.policy.franquiaCents)}
-                />
-              </>
-            ) : (
-              <p className="text-muted-foreground">Policy not matched yet.</p>
-            )}
+          <CardContent>
+            <p className="text-sm">{claim.summary ?? "No summary yet."}</p>
           </CardContent>
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Summary</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm">{claim.summary ?? "No summary yet."}</p>
-        </CardContent>
-      </Card>
+      <PolicyCard
+        claimId={claim.id}
+        policy={claim.policy}
+        match={claim.policyMatch}
+        clauses={claim.policyClauses}
+      />
 
       <ExtractedFacts
         claimId={claim.id}
         state={claim.state}
         facts={claim.facts}
         documents={claim.documents}
-        latestRun={claim.latestRun}
+        factsRun={
+          claim.runs.find((run) => run.kind === "CLAIM_FACTS") ?? null
+        }
       />
 
-      <TraceCard run={claim.latestRun} />
+      {claim.runs.length === 0 ? (
+        <TraceCard run={null} />
+      ) : (
+        claim.runs.map((run) => <TraceCard key={run.id} run={run} />)
+      )}
 
       <DocumentsCard claimId={claim.id} documents={claim.documents} />
     </div>

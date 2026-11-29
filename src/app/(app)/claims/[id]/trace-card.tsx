@@ -12,7 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ClaimRunView } from "@/features/claims";
+import { agentRunKindLabel, type ClaimRunView } from "@/features/claims";
 
 const usdFormat = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -212,9 +212,9 @@ export function TraceCard({ run }: { run: ClaimRunView | null }) {
           <CardTitle>Trace</CardTitle>
           <p
             className="mt-1 truncate text-xs text-muted-foreground"
-            title={`${run.model} · ${run.promptVersion}`}
+            title={`${agentRunKindLabel(run.kind)} · ${run.model} · ${run.promptVersion}`}
           >
-            {run.model} · {run.promptVersion}
+            {agentRunKindLabel(run.kind)} · {run.model} · {run.promptVersion}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">

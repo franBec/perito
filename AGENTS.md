@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, and the first LLM step — citation-backed claim fact extraction with a redacted prompt and per-call trace — work. Policy match and the checklist are next. The worker is local-only until Slice 16 adds the Compose service.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, and the coverage clause map with page citations work. The checklist is next. The worker is local-only until Slice 16 adds the Compose service.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -184,6 +184,7 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - `agent_runs`, `agent_steps`, `llm_calls`: one call row per actual model call, including failures and repairs. Run statuses: `RUNNING`, `COMPLETED`, `ESCALATED`, `FAILED`. The run row is written in the final transaction with its terminal status; no pre-call `RUNNING` row.
 - The trace card is a route-local client island: header with status/model/prompt, a 4-cell metric strip (tokens, cost, latency, calls) and a call table. It opens on `FAILED`/`ESCALATED` or click.
 - The claim detail page shows a compact, sortable facts table. Citation chips open the document route at the cited page; the quote stays in the facts table. The page remains a server component with route-local client islands.
+- The policy card shows the insurer, number, plate, franquia, period, match method and the coverage clause list. Clause links use the current claim's document route. Empty states distinguish pending, failed and no-policy-PDF.
 - The document route is server-rendered. It loads document metadata, the page index and only the selected page text. Long pages scroll inside a fixed-height pane; long documents use the page index instead of a full text dump.
 - The claim detail read path no longer loads `document_pages` text or 400-character previews.
 - The fixture adapter is deterministic, schema-validates its own output and imports neither AI SDK nor OpenRouter. BDD and worker smoke run fixture mode; no network, no API key.
@@ -191,6 +192,24 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - Cost is `providerMetadata.openrouter.usage.cost` in integer USD micros. Missing cost is `null`. Fixture cost is 0.
 - A terminal model failure writes a failed run, moves the claim to `NEEDS_HUMAN`, writes `CLAIM_FACTS_FAILED`, then fails the job with a terminal error. The job dead-letters; the worker loop survives.
 - Production has no worker until Slice 16. Live facts stay pending until then.
+
+## Policy match and clause notes
+
+- Match is deterministic and lives in `features/claims/domain/policy-match.ts`. `match_policy` is not an LLM tool: it reads the stored facts and the policy book. The model only maps clauses.
+- Jobs: `match-policy` (deterministic, payload `{ claimId }`, key `match-policy:{claimId}`) and `extract-policy-clauses` (LLM, key `extract-policy-clauses:{claimId}`), both `maxAttempts` 3.
+- The facts job enqueues `match-policy` inside `saveExtraction` only when the state becomes `TRIAGED`. The match job enqueues the clause job inside its own transaction when the state becomes `MATCHED`. No enqueue-after-commit path.
+- Precedence: policy number, then NIF, then name + plate. Each key is authoritative when present: a present but unknown number or NIF escalates instead of falling back. Only an absent key falls through. Reason code is always `UNMATCHED_POLICY`; `detail` carries the specific mismatch. Ambiguous keys escalate.
+- `TRIAGED -> MATCHED` on a hit, `TRIAGED -> NEEDS_HUMAN` on a miss. Facts `NEEDS_HUMAN` never enqueues a match, and `NEEDS_HUMAN` has no edge back yet.
+- The match transaction writes `policy_id`, `client_id`, `policy_match_method`, the state, `CLAIM_STATE_CHANGED` and `POLICY_MATCHED` or `POLICY_UNMATCHED`. The match step writes no `agent_runs` row; the case event is its audit record.
+- `policy_clauses` is claim-scoped (`claim_id` + `policy_id` + `document_id`), unique on `(claim_id, clause_ref)`. Policy-scoped rows would break the claim-local document link.
+- Policy source: the claim's `kind = POLICY` PDF, else the READY PDF that prints the matched policy number. Manual uploads are `kind = OTHER`, so the text fallback matters. No policy document or no page text writes `POLICY_CLAUSES_SKIPPED` and completes the job.
+- `policy-clauses/v1` is the prompt version. Schema name `policy_clauses`. After restore, `policyClauseIssues` checks the quote against the real page, the page exists, the document is the policy document, the ref is printed on the page and refs are unique.
+- The clause step keeps the claim in `MATCHED` on success and on terminal failure. A failed run and `POLICY_CLAUSES_FAILED` are written; the job dead-letters. Clauses are evidence for the coverage step, not a gate for the checklist.
+- `agent_runs.kind` is `CLAIM_FACTS` or `POLICY_CLAUSES`. Always filter by kind; the claim detail renders one trace card per run.
+- Citation helpers live in `domain/citation.ts` and are re-exported by `domain/claim-facts.ts`. Do not duplicate quote normalization.
+- The shared LLM budget is `application/cited-generation.ts`. Both steps use it: primary, one corrective primary, one fallback, then failure.
+- The demo packet carries `policy-wrong-number.pdf` for the mismatch BDD. `FileDemoPacketSource` ignores it; only the feature attaches it. The main `policy.pdf` has two pages; page 1 text is unchanged.
+- The seeded claim stays pre-linked with no documents and no facts. Policy match is proven through a demo-packet claim, not the seed.
 
 ## Effect notes
 
@@ -234,9 +253,9 @@ A second seeded case escalates on injury.
 
 ## Data model
 
-Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `agent_runs`, `agent_steps`, `llm_calls`.
+Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `agent_runs`, `agent_steps`, `llm_calls`.
 
-Planned domain tables: `checklist_items`, `policy_clauses`, `tool_calls`, `approvals`, `outbox`, `submissions`, `escalations`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
+Planned domain tables: `checklist_items`, `tool_calls`, `approvals`, `outbox`, `submissions`, `escalations`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
 
 Keep auth tables separate from domain tables. Link domain data to `user.id` from Better Auth when needed.
 
@@ -332,6 +351,10 @@ Full process: `docs/pr-workflow.md`.
 - `request.formData()` buffers uploads in memory. The route rejects an oversized `content-length` before parsing; the use case rechecks real byte lengths.
 - The Docker runner copies `assets` and pre-creates `/data/uploads` with `nextjs` ownership. Keep both or demo intake and production uploads fail.
 - `claim-intake-form.tsx` copies the `FileList` before clearing the input. React state updaters run after the event; a live `FileList` would be empty by then.
+- Two LLM steps now write runs. Filter `agent_runs` by `kind`; an unfiltered "latest run" query mixes claim facts and policy clauses.
+- `policy_clauses.document_id` must belong to the same claim. Never reuse another claim's document id, or the citation link 404s.
+- The policy clause fixture scans `Cláusula N` headings. A policy PDF without printed clause numbers produces invalid fixture output and fails the step.
+- `NEEDS_HUMAN -> DEAD` is still the only exit. A resolved unmatched policy cannot resume until Slice 14 adds the resume edges.
 
 - `pnpm-workspace.yaml` allows the `esbuild` build script. Without it, `tsx`, `vitest` and `drizzle-kit` fail.
 - `scripts/seed.ts` must call `client.end()` or the process hangs.

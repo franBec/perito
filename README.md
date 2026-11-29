@@ -29,7 +29,7 @@ The app is deployed as a synthetic demo. No real client data.
 
 ## Status
 
-Claim intake, PDF text extraction, and citation-backed fact extraction work. What works today:
+Claim intake, PDF text extraction, citation-backed fact extraction and policy match work. What works today:
 
 - Next.js 16 App Router, Tailwind 4, shadcn dashboard shell.
 - Better Auth email/password login with a seeded demo advisor.
@@ -41,11 +41,13 @@ Claim intake, PDF text extraction, and citation-backed fact extraction work. Wha
 - Durable Postgres job queue and worker with leases, retries and dead-letter.
 - Claim packet upload with local document storage, PDF page text, and a document viewer route.
 - LLM claim fact extraction with page citations, confidence badges, repair/fallback and a per-call trace.
-- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction and fact extraction.
+- Deterministic policy match by policy number, NIF or name + plate, with `UNMATCHED_POLICY` escalation.
+- Coverage clause map with exact quotes, page citations and a policy card on the claim page.
+- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction and policy match.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, prepared for PT-PT client communications.
 
-Next: policy match, checklist, approvals, coverage check, form fill, submission, traces and evals.
+Next: checklist, approvals, coverage check, form fill, submission, traces and evals.
 
 ## Tech stack
 
@@ -160,11 +162,15 @@ Design decisions:
 
 ## Data model
 
+Implemented domain tables:
+
+- `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`
+- `extractions`, `policy_clauses`
+- `agent_runs`, `agent_steps`, `llm_calls`, `jobs`
+
 Planned domain tables:
 
-- `clients`, `policies`, `claims`, `documents`
-- `extractions`, `checklist_items`, `policy_clauses`
-- `agent_runs`, `agent_steps`, `llm_calls`, `tool_calls`
+- `checklist_items`, `tool_calls`
 - `approvals`, `outbox`, `submissions`, `escalations`, `memories`
 - `eval_runs`, `eval_cases`, `eval_results`
 

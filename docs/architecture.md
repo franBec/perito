@@ -272,6 +272,67 @@ last PDF becomes READY
 - The worker is local-only until Slice 16. Production facts stay pending until
   the Compose worker service exists.
 
+
+## Policy match and the coverage clause map
+
+Policy match is deterministic. The model maps clauses; it never decides which
+policy a claim belongs to.
+
+```text
+extract-claim-facts COMPLETED -> TRIAGED
+  -> saveExtraction transaction: facts, run, state, events, match-policy job
+  -> worker: match-policy (domain rule, no LLM)
+  -> load facts + policy book, choose by policy number -> NIF -> name + plate
+  -> one transaction: policy_id, client_id, match method, state, events,
+     extract-policy-clauses job
+  -> worker: extract-policy-clauses
+  -> pick the claim's policy PDF (kind = POLICY, else the PDF with the number)
+  -> redact, prompt with page markers, Llm.generateObject
+  -> restore, validate quote, page, document and clause number
+  -> one transaction: policy_clauses, run, step, calls, event
+```
+
+- The facts job enqueues `match-policy` inside `saveExtraction`, and only when
+  the facts end in `TRIAGED`. The match job enqueues `extract-policy-clauses`
+  inside its own transaction. No enqueue-after-commit path exists.
+- Precedence is policy number, then NIF, then name + plate. A key that is
+  present is authoritative: an unknown number or NIF escalates instead of
+  falling back to a weaker key. Ambiguous keys escalate. The reason code is
+  `UNMATCHED_POLICY` and the event payload carries the specific detail.
+- `TRIAGED -> MATCHED` on a hit, `TRIAGED -> NEEDS_HUMAN` on a miss. Facts that
+  end in `NEEDS_HUMAN` never enqueue a match. `NEEDS_HUMAN` has no resume edge
+  in this slice.
+- The match transaction sets `policy_id`, `client_id` and
+  `policy_match_method`, writes `CLAIM_STATE_CHANGED` and
+  `POLICY_MATCHED` or `POLICY_UNMATCHED`. The deterministic step writes no
+  `agent_runs` row; the case event is its audit record.
+- `policy_clauses` is claim-scoped: `claim_id`, `policy_id`, `document_id`,
+  `clause_ref`, `title`, `coverage_topic`, `page_number`, `quote`,
+  `confidence`, unique on `(claim_id, clause_ref)`. A policy-scoped row would
+  point at another claim's document and break the citation link.
+- The policy source is the claim's `kind = POLICY` PDF with text, else the PDF
+  that prints the matched policy number. Manual uploads are `kind = OTHER`, so
+  the text fallback is the common path. No policy document or no page text
+  writes `POLICY_CLAUSES_SKIPPED` and completes the job.
+- Prompt version is `policy-clauses/v1`; schema name is `policy_clauses`.
+  Validation reuses the citation helpers from `domain/citation.ts` and adds
+  document, page, printed clause number and duplicate checks.
+- Both LLM steps share the budget in `application/cited-generation.ts`:
+  primary, one corrective primary call, one fallback, then failure.
+- `agent_runs.kind` is `CLAIM_FACTS` or `POLICY_CLAUSES`. The claim page renders
+  one trace card per run.
+- The clause step never changes claim state. Success keeps `MATCHED`. A terminal
+  model failure writes a failed run and `POLICY_CLAUSES_FAILED`, then fails the
+  job. Coverage answers are Slice 9's responsibility and must refuse to answer
+  without clause citations.
+- The policy card shows insurer, policy number, plate, franquia, period and
+  how the policy matched. Clause rows link to the current claim's document
+  route at the cited page. Pending, failed, skipped and no-policy-PDF states
+  have separate copy.
+- The seeded claim stays pre-linked with no documents and no facts. Policy
+  match is proven by a demo-packet claim. The demo packet also carries
+  `policy-wrong-number.pdf` for the mismatch scenario.
+
 ## Tests
 
 - `pnpm test:unit`: pure domain logic, adapter mapping, retry classification.
