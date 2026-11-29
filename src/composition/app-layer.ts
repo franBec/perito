@@ -9,12 +9,19 @@ import { PolicyMatchRepositoryLive } from "@/features/claims/adapters/persistenc
 import { LocalDocumentStorageLive } from "@/features/claims/adapters/storage/local-document-storage";
 import { JobsRepositoryLive } from "@/features/jobs/adapters/persistence/jobs-repository";
 import { FixtureLlmLive } from "@/features/llm/adapters/fixture/fixture-llm";
-import { OpenRouterLlmLive } from "@/features/llm/adapters/openrouter/openrouter-llm";
+import { openRouterLlmLive } from "@/features/llm/adapters/openrouter/openrouter-llm";
 import { DbLive } from "@/effect/services/db";
 import { env } from "@/lib/env";
 
 const LlmLive =
-  env.LLM_MODE === "fixture" ? FixtureLlmLive : OpenRouterLlmLive;
+  env.LLM_MODE === "fixture"
+    ? FixtureLlmLive
+    : openRouterLlmLive({
+        apiKey: env.OPENROUTER_API_KEY,
+        primaryModel: env.OPENROUTER_MODEL_PRIMARY,
+        fallbackModel: env.OPENROUTER_MODEL_FALLBACK,
+        timeoutMs: env.OPENROUTER_TIMEOUT_MS,
+      });
 
 export const AppLayer = Layer.mergeAll(
   DbLive,

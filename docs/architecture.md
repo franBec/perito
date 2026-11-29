@@ -73,7 +73,8 @@ not marked `server-only`; the policy test keeps `@/effect/runtime` out of
 
 Server actions call `runAction`, server components call `runQuery`, and route
 handlers call `routeHandler`. Use cases return `Effect<A, AppError, ...>` and
-never import Next.js.
+never import Next.js. Each use case is built with `Effect.fn("name")`, so
+failures carry a named stack frame and the call creates a tracing span.
 
 The worker polls the `jobs` table with `FOR UPDATE SKIP LOCKED`, leases each
 job, retries with exponential backoff and dead-letters exhausted or terminal
@@ -241,6 +242,9 @@ last PDF becomes READY
   `provider: { require_parameters: true }`, `generateText` with
   `Output.object(...)`, temperature 0 and `maxRetries: 0`. `generateObject` is
   deprecated in AI SDK 7.
+- Every live call is bounded by `OPENROUTER_TIMEOUT_MS`. `Effect.timeoutOrElse`
+  maps a timeout to `LlmTransientError`, and the `Effect.tryPromise` abort
+  signal cancels the HTTP request when the fiber is interrupted.
 - Cost comes from `providerMetadata.openrouter.usage.cost` and is stored as
   integer USD micros. A missing cost is `null`. Fixture calls cost 0.
 - Redaction covers NIF, email, phone and plate with stable placeholders such as

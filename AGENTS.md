@@ -90,6 +90,7 @@ Copy `.env.example` to `.env`. Required:
 - `OPENROUTER_API_KEY` (required when `LLM_MODE=live`; fixture mode needs no key)
 - `OPENROUTER_MODEL_PRIMARY=deepseek/deepseek-v4.1-flash`
 - `OPENROUTER_MODEL_FALLBACK=z-ai/glm-5.3-flash`
+- `OPENROUTER_TIMEOUT_MS=20000` (per live LLM call)
 - `WORKER_POLL_MS`, `WORKER_LEASE_MS`, `WORKER_BACKOFF_BASE_MS`, `WORKER_BACKOFF_MAX_MS` (defaults work locally)
 - `WORKER_ID` (optional; defaults to host, pid and a random suffix)
 - `UPLOAD_DIR` (defaults to `./uploads`; production uses `/data/uploads`)
@@ -189,6 +190,7 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - The claim detail read path no longer loads `document_pages` text or 400-character previews.
 - The fixture adapter is deterministic, schema-validates its own output and imports neither AI SDK nor OpenRouter. BDD and worker smoke run fixture mode; no network, no API key.
 - The live adapter lazy-loads `ai` and `@openrouter/ai-sdk-provider`, uses `createOpenRouter({ compatibility: "strict" })`, `usage: { include: true }`, `provider: { require_parameters: true }`, `generateText` with `Output.object(...)`, temperature 0 and `maxRetries: 0`. `generateObject` is deprecated in AI SDK 7.
+- Every live call is bounded by `OPENROUTER_TIMEOUT_MS` through `Effect.timeoutOrElse`. The `Effect.tryPromise` thunk declares `(signal)` and passes it to `generateText` as `abortSignal`, so an interrupted fiber aborts the HTTP request. A timeout maps to `LlmTransientError`, so the existing call budget retries it.
 - Cost is `providerMetadata.openrouter.usage.cost` in integer USD micros. Missing cost is `null`. Fixture cost is 0.
 - A terminal model failure writes a failed run, moves the claim to `NEEDS_HUMAN`, writes `CLAIM_FACTS_FAILED`, then fails the job with a terminal error. The job dead-letters; the worker loop survives.
 - Production has no worker until Slice 16. Live facts stay pending until then.
@@ -219,6 +221,7 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - Call `redirect()` and `notFound()` outside `runAction`/`runQuery`/`routeHandler` blocks. They throw framework control flow.
 - `Db` is a `Context.Service` wrapping the Drizzle instance and the `postgres` client. Only adapters, auth and the health probe import it.
 - Use `Effect.retry` with `Schedule.exponential`, `Effect.timeout`, and typed errors that distinguish retryable from terminal failures.
+- Public use cases are `Effect.fn("name")(function* (...) {...})`, not `export function` returning `Effect.gen`. The name matches the function. The wrapper captures stack frames and creates a tracing span. Use `Effect.fn.Return<A, E, R>` for an explicit return type.
 - Tests should use `@effect/vitest` for pure Effect programs. Do not mock repositories; BDD covers the integration.
 - Do not use `@mcrovero/effect-nextjs`; it pins Effect `<4`.
 
@@ -339,6 +342,7 @@ Full process: `docs/pr-workflow.md`.
 - A broken or encrypted PDF is a terminal extraction failure. Do not turn it into a retry loop.
 - `replaceDocumentPages` must keep the claim row lock before the all-PDFs-`READY` check. Without it, two concurrent last-PDF transactions can miss the facts job.
 - `generateObject` is deprecated in AI SDK 7. Use `generateText` with `output: Output.object(...)`.
+- `WORKER_LEASE_MS` must cover the worst-case job attempt: three live LLM calls (`OPENROUTER_TIMEOUT_MS` each) plus database work. Defaults are 90s lease and 20s timeout. Lower the lease only if you lower the timeout too.
 - `require_parameters` belongs inside the OpenRouter model settings `provider` block. Usage cost needs `usage: { include: true }` and appears at `providerMetadata.openrouter.usage.cost`.
 - The BDD worker inherits `.env`. `e2e/global-setup.ts` must pass `LLM_MODE: "fixture"`; otherwise BDD makes live network calls.
 - `scripts/worker-smoke.ts` sets `LLM_MODE=fixture` before dynamic imports. Keep it key-free.

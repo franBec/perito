@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Duration, Effect, Layer } from "effect";
 
 import {
   isLlmCallError,
@@ -7,7 +7,6 @@ import {
   LlmTransientError,
   type LlmCallError,
 } from "@/lib/errors";
-import { env } from "@/lib/env";
 
 import type {
   LlmGenerateObjectInput,
@@ -20,6 +19,7 @@ type OpenRouterLlmConfig = {
   apiKey: string | undefined;
   primaryModel: string;
   fallbackModel: string;
+  timeoutMs: number;
 };
 
 function readCostUsdMicros(metadata: unknown): number | null {
@@ -66,7 +66,7 @@ export function createOpenRouterLlm(config: OpenRouterLlmConfig): LlmShape {
       const apiKey = config.apiKey;
 
       return Effect.tryPromise({
-        try: async () => {
+        try: async (signal) => {
           const {
             APICallError,
             NoObjectGeneratedError,
@@ -101,6 +101,7 @@ export function createOpenRouterLlm(config: OpenRouterLlmConfig): LlmShape {
               }),
               temperature: 0,
               maxRetries: 0,
+              abortSignal: signal,
             });
 
             return {
@@ -167,16 +168,25 @@ export function createOpenRouterLlm(config: OpenRouterLlmConfig): LlmShape {
                 modelId,
                 cause,
               }),
-      });
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(config.timeoutMs),
+          orElse: () =>
+            Effect.fail(
+              new LlmTransientError({
+                message: "The OpenRouter request timed out.",
+                modelId,
+                latencyMs: config.timeoutMs,
+              }),
+            ),
+        }),
+      );
     },
   };
 }
 
-export const OpenRouterLlmLive = Layer.succeed(
-  Llm,
-  createOpenRouterLlm({
-    apiKey: env.OPENROUTER_API_KEY,
-    primaryModel: env.OPENROUTER_MODEL_PRIMARY,
-    fallbackModel: env.OPENROUTER_MODEL_FALLBACK,
-  }),
-);
+export function openRouterLlmLive(
+  config: OpenRouterLlmConfig,
+): Layer.Layer<Llm> {
+  return Layer.succeed(Llm, createOpenRouterLlm(config));
+}

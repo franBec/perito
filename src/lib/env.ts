@@ -18,9 +18,10 @@ const envSchema = z.object({
     .string()
     .default("deepseek/deepseek-v4.1-flash"),
   OPENROUTER_MODEL_FALLBACK: z.string().default("z-ai/glm-5.3-flash"),
+  OPENROUTER_TIMEOUT_MS: z.coerce.number().int().positive().default(20_000),
   WORKER_ID: z.string().optional(),
   WORKER_POLL_MS: z.coerce.number().int().positive().default(1000),
-  WORKER_LEASE_MS: z.coerce.number().int().positive().default(30_000),
+  WORKER_LEASE_MS: z.coerce.number().int().positive().default(90_000),
   WORKER_BACKOFF_BASE_MS: z.coerce.number().int().positive().default(1000),
   WORKER_BACKOFF_MAX_MS: z.coerce.number().int().positive().default(60_000),
   UPLOAD_DIR: z.string().min(1).default("./uploads"),
