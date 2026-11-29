@@ -1,4 +1,6 @@
 import type { ClaimState } from "../domain/claim";
+import type { AgentRunStatus, LlmCallStatus } from "../domain/agent-trace";
+import type { ClaimFactField } from "../domain/claim-facts";
 import type {
   DocumentExtractionStatus,
   DocumentKind,
@@ -44,6 +46,51 @@ export type ClaimDetail = {
   client: ClaimDetailClient | null;
   policy: ClaimDetailPolicy | null;
   documents: ClaimDocument[];
+  facts: ClaimFactView[];
+  latestRun: ClaimRunView | null;
+};
+
+export type ClaimFactCitationView = {
+  documentId: string;
+  documentFilename: string;
+  pageNumber: number;
+  quote: string;
+};
+
+export type ClaimFactView = {
+  field: ClaimFactField;
+  label: string;
+  value: string | null;
+  confidence: number;
+  citation: ClaimFactCitationView | null;
+  needsReview: boolean;
+};
+
+export type ClaimRunCallView = {
+  id: string;
+  attempt: number;
+  model: string;
+  status: LlmCallStatus;
+  inputTokens: number;
+  outputTokens: number;
+  costUsdMicros: number | null;
+  latencyMs: number;
+  error: string | null;
+};
+
+export type ClaimRunView = {
+  id: string;
+  status: AgentRunStatus;
+  model: string;
+  promptVersion: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  inputTokens: number;
+  outputTokens: number;
+  costUsdMicros: number | null;
+  latencyMs: number;
+  error: string | null;
+  calls: ClaimRunCallView[];
 };
 
 export type ClaimSummary = {

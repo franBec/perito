@@ -29,20 +29,23 @@ The app is deployed as a synthetic demo. No real client data.
 
 ## Status
 
-Scaffold plus engineering guardrails. What works today:
+Claim intake, PDF text extraction, and citation-backed fact extraction work. What works today:
 
 - Next.js 16 App Router, Tailwind 4, shadcn dashboard shell.
 - Better Auth email/password login with a seeded demo advisor.
 - Dedicated Postgres 17 via Docker Compose, plus a separate `perito_e2e` database.
-- Drizzle schema and migration for Better Auth tables.
-- Effect 4 `ManagedRuntime`, `Db` service, typed error, health route.
+- Drizzle schema and migrations for auth and claim domain tables.
+- Effect 4 `ManagedRuntime`, `Db` service, typed errors, health route.
 - Standard error boundary: `ActionResult` for actions, RFC 9457 problem responses for routes.
 - Hexagonal layer rules enforced by `dependency-cruiser` and policy tests.
-- Playwright + `playwright-bdd` login flow and GitHub Actions `ci-gate`.
+- Durable Postgres job queue and worker with leases, retries and dead-letter.
+- Claim packet upload with local document storage, PDF page text, and document previews.
+- LLM claim fact extraction with page citations, confidence badges, repair/fallback and a per-call trace.
+- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction and fact extraction.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, prepared for PT-PT client communications.
 
-Next: citation-backed field extraction, checklist, approvals, coverage check, form fill, submission, traces and evals.
+Next: policy match, checklist, approvals, coverage check, form fill, submission, traces and evals.
 
 ## Tech stack
 

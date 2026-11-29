@@ -82,6 +82,7 @@ export default async function globalSetup() {
       ...process.env,
       DATABASE_URL: databaseUrl,
       WORKER_POLL_MS: "200",
+      LLM_MODE: "fixture",
     },
     stdio: "inherit",
   });

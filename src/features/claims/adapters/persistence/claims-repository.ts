@@ -4,18 +4,23 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import {
+  agentRuns,
   caseEvents,
   claims,
   clients,
   documentPages,
   documents,
+  extractions,
   jobs,
+  llmCalls,
   policies,
 } from "@/db/schema";
 import { Db } from "@/effect/services/db";
 import type {
   ClaimDetail,
   ClaimDocumentPage,
+  ClaimFactView,
+  ClaimRunView,
   ClaimSummary,
 } from "../../application/dto";
 import {
@@ -23,8 +28,18 @@ import {
   type ClaimsRepositoryShape,
 } from "../../application/ports/claims-repository";
 import { claimStateLabel, type ClaimState } from "../../domain/claim";
+import {
+  CLAIM_FACT_FIELDS,
+  claimFactDisplayValue,
+  claimFactFieldLabel,
+  claimFactNeedsReview,
+} from "../../domain/claim-facts";
 import { documentPagePreview } from "../../domain/extraction";
 import { ConflictError, DatabaseError } from "@/lib/errors";
+
+function toLlmCallStatus(status: string): "COMPLETED" | "FAILED" {
+  return status === "COMPLETED" ? "COMPLETED" : "FAILED";
+}
 
 export const ClaimsRepositoryLive = Layer.effect(
   ClaimsRepository,
@@ -129,6 +144,119 @@ export const ClaimsRepositoryLive = Layer.effect(
               pagesByDocument.set(page.documentId, pages);
             }
 
+            const factRows = await db
+              .select({
+                field: extractions.field,
+                value: extractions.value,
+                confidence: extractions.confidence,
+                documentId: extractions.documentId,
+                pageNumber: extractions.pageNumber,
+                quote: extractions.quote,
+                filename: documents.filename,
+              })
+              .from(extractions)
+              .leftJoin(
+                documents,
+                eq(extractions.documentId, documents.id),
+              )
+              .where(eq(extractions.claimId, id));
+
+            const factByField = new Map(
+              factRows.map((row) => [row.field, row]),
+            );
+
+            const facts: ClaimFactView[] =
+              factRows.length === 0
+                ? []
+                : CLAIM_FACT_FIELDS.map((field) => {
+                    const row = factByField.get(field);
+                    const value = row?.value ?? null;
+                    const confidence = row?.confidence ?? 0;
+                    const citation =
+                      row !== undefined &&
+                      row.documentId !== null &&
+                      row.pageNumber !== null &&
+                      row.quote !== null &&
+                      row.filename !== null
+                        ? {
+                            documentId: row.documentId,
+                            documentFilename: row.filename,
+                            pageNumber: row.pageNumber,
+                            quote: row.quote,
+                          }
+                        : null;
+
+                    return {
+                      field,
+                      label: claimFactFieldLabel(field),
+                      value: claimFactDisplayValue(field, value),
+                      confidence,
+                      citation,
+                      needsReview: claimFactNeedsReview(
+                        field,
+                        value,
+                        confidence,
+                        citation !== null,
+                      ),
+                    };
+                  });
+
+            const [runRow] = await db
+              .select()
+              .from(agentRuns)
+              .where(eq(agentRuns.claimId, id))
+              .orderBy(desc(agentRuns.startedAt), desc(agentRuns.id))
+              .limit(1);
+
+            let latestRun: ClaimRunView | null = null;
+
+            if (runRow) {
+              const callRows = await db
+                .select({
+                  id: llmCalls.id,
+                  attempt: llmCalls.attempt,
+                  model: llmCalls.model,
+                  status: llmCalls.status,
+                  inputTokens: llmCalls.inputTokens,
+                  outputTokens: llmCalls.outputTokens,
+                  costUsdMicros: llmCalls.costUsdMicros,
+                  latencyMs: llmCalls.latencyMs,
+                  error: llmCalls.error,
+                })
+                .from(llmCalls)
+                .where(eq(llmCalls.runId, runRow.id))
+                .orderBy(
+                  asc(llmCalls.attempt),
+                  asc(llmCalls.createdAt),
+                  asc(llmCalls.id),
+                );
+
+              latestRun = {
+                id: runRow.id,
+                status: runRow.status,
+                model: runRow.model,
+                promptVersion: runRow.promptVersion,
+                startedAt: runRow.startedAt,
+                finishedAt: runRow.finishedAt,
+                inputTokens: runRow.inputTokens,
+                outputTokens: runRow.outputTokens,
+                costUsdMicros: runRow.costUsdMicros,
+                latencyMs: runRow.latencyMs,
+                error: runRow.error,
+                calls: callRows.map((call) => ({
+                  id: call.id,
+                  attempt: call.attempt,
+                  model: call.model,
+                  status: toLlmCallStatus(call.status),
+                  inputTokens: call.inputTokens,
+                  outputTokens: call.outputTokens,
+                  costUsdMicros: call.costUsdMicros,
+                  latencyMs: call.latencyMs,
+                  error: call.error,
+                })),
+              };
+            }
+
             return {
               id: row.id,
               state: row.state,
@@ -140,6 +268,8 @@ export const ClaimsRepositoryLive = Layer.effect(
                 ...document,
                 pages: pagesByDocument.get(document.id) ?? [],
               })),
+              facts,
+              latestRun,
             };
           },
           catch: (cause) => new DatabaseError({ cause }),
@@ -327,6 +457,12 @@ export const ClaimsRepositoryLive = Layer.effect(
           try: async () => {
             await db.transaction(async (tx) => {
               await tx
+                .select({ id: claims.id })
+                .from(claims)
+                .where(eq(claims.id, input.claimId))
+                .for("update");
+
+              await tx
                 .delete(documentPages)
                 .where(eq(documentPages.documentId, input.documentId));
 
@@ -364,6 +500,38 @@ export const ClaimsRepositoryLive = Layer.effect(
                 },
                 createdAt: input.now,
               });
+
+              const pdfRows = await tx
+                .select({ extractionStatus: documents.extractionStatus })
+                .from(documents)
+                .where(
+                  and(
+                    eq(documents.claimId, input.claimId),
+                    eq(documents.mime, "application/pdf"),
+                  ),
+                );
+
+              if (
+                pdfRows.length > 0 &&
+                pdfRows.every((row) => row.extractionStatus === "READY")
+              ) {
+                await tx
+                  .insert(jobs)
+                  .values({
+                    id: randomUUID(),
+                    claimId: input.claimId,
+                    step: "extract-claim-facts",
+                    payload: { claimId: input.claimId },
+                    status: "PENDING",
+                    attempts: 0,
+                    maxAttempts: 3,
+                    runAfter: input.now,
+                    idempotencyKey: `extract-claim-facts:${input.claimId}`,
+                    createdAt: input.now,
+                    updatedAt: input.now,
+                  })
+                  .onConflictDoNothing({ target: jobs.idempotencyKey });
+              }
             });
           },
           catch: (cause) => new DatabaseError({ cause }),

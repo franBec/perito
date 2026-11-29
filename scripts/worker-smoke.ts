@@ -31,6 +31,7 @@ function pickDatabaseUrl(): string {
 }
 
 process.env.DATABASE_URL = pickDatabaseUrl();
+process.env.LLM_MODE = "fixture";
 
 const { db, client } = await import("../src/db");
 const { caseEvents, claims, documents, jobs } = await import("../src/db/schema");

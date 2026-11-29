@@ -123,6 +123,69 @@ export class DocumentExtractionError extends Data.TaggedError(
   readonly retryable = false as const;
 }
 
+export class LlmConfigurationError extends Data.TaggedError(
+  "LlmConfigurationError",
+)<{
+  message: string;
+  modelId?: string;
+  cause?: unknown;
+}> {
+  readonly code = "INTERNAL" as const;
+  readonly retryable = false as const;
+}
+
+export class LlmTransientError extends Data.TaggedError("LlmTransientError")<{
+  message: string;
+  modelId?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  costUsdMicros?: number | null;
+  latencyMs?: number;
+  cause?: unknown;
+}> {
+  readonly code = "UPSTREAM_UNAVAILABLE" as const;
+  readonly retryable = true as const;
+}
+
+export class LlmInvalidOutputError extends Data.TaggedError(
+  "LlmInvalidOutputError",
+)<{
+  message: string;
+  modelId?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  costUsdMicros?: number | null;
+  latencyMs?: number;
+  rawText?: string;
+  cause?: unknown;
+}> {
+  readonly code = "INTERNAL" as const;
+  readonly retryable = false as const;
+}
+
+export type LlmCallError =
+  | LlmConfigurationError
+  | LlmTransientError
+  | LlmInvalidOutputError;
+
+export function isLlmCallError(value: unknown): value is LlmCallError {
+  return (
+    value instanceof LlmConfigurationError ||
+    value instanceof LlmTransientError ||
+    value instanceof LlmInvalidOutputError
+  );
+}
+
+export class ClaimFactsExtractionError extends Data.TaggedError(
+  "ClaimFactsExtractionError",
+)<{
+  message: string;
+  reason: "NO_DOCUMENTS" | "CONFIGURATION" | "MODEL_FAILED" | "INVALID_OUTPUT";
+}> {
+  readonly code = "INTERNAL" as const;
+  readonly retryable = false as const;
+}
+
 export function isAppError(value: unknown): value is AppError {
   if (typeof value !== "object" || value === null) {
     return false;

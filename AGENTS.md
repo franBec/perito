@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, and PDF text extraction into page rows work. Evals and the deployment runbook are next. The worker is local-only until Slice 16 adds the Compose service.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, and the first LLM step — citation-backed claim fact extraction with a redacted prompt and per-call trace — work. Policy match and the checklist are next. The worker is local-only until Slice 16 adds the Compose service.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -87,7 +87,7 @@ Copy `.env.example` to `.env`. Required:
 - `EMAIL_GATEWAY=mock`
 - `INSURER_GATEWAY=mock`
 - `LLM_MODE=live` for the demo, `fixture` for BDD
-- `OPENROUTER_API_KEY` (once the agent pipeline is wired)
+- `OPENROUTER_API_KEY` (required when `LLM_MODE=live`; fixture mode needs no key)
 - `OPENROUTER_MODEL_PRIMARY=deepseek/deepseek-v4.1-flash`
 - `OPENROUTER_MODEL_FALLBACK=z-ai/glm-5.3-flash`
 - `WORKER_POLL_MS`, `WORKER_LEASE_MS`, `WORKER_BACKOFF_BASE_MS`, `WORKER_BACKOFF_MAX_MS` (defaults work locally)
@@ -169,6 +169,25 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - Extraction stays inside `features/claims` until a second consumer exists.
 - Production has no worker service until Slice 16. Live PDFs stay `PENDING` until then.
 
+## Claim facts and LLM notes
+
+- `Llm` lives in `features/llm`: port, fixture adapter, OpenRouter adapter. Claim fact rules, prompt building, the use case and the persistence adapter stay in `features/claims`.
+- The job is `extract-claim-facts`, payload `{ claimId }`, idempotency key `extract-claim-facts:{claimId}`, `maxAttempts` 3.
+- `replaceDocumentPages` locks the claim row, then inserts the facts job only when every PDF is `READY`. The job row commits with the pages, document status and `DOCUMENT_PAGES_EXTRACTED`. A `FAILED` PDF means no facts job.
+- The prompt uses PDF pages only. The intake email stays in `CLAIM_RECEIVED` and is not sent to the model in this slice.
+- Redact NIF, email, phone and plate before the call. Restore placeholders in values and quotes before validation and persistence. Trace request/response payloads are redacted. Never log a prompt, response, API key or raw PII.
+- `claim-facts/v1` is the prompt version. `claimFactsSchema` is the Zod contract. Required fields: `policyNumber`, `insuredName`, `plate`, `description`. Low confidence is below 70.
+- A null value needs confidence 0 and no citation. A non-null value needs a real citation. Quotes match after whitespace and case normalization. Fabricated or paraphrased quotes trigger repair, then fallback, then escalation.
+- Call budget: primary, one corrective primary call (repair or transient retry), one fallback, escalate. A configuration failure stops immediately.
+- High confidence moves `RECEIVED -> TRIAGED`. Missing required fields or low confidence move `RECEIVED -> NEEDS_HUMAN`. Facts, trace, state and case events commit in one transaction. Do not call `transitionClaim` from this path.
+- `extractions` stores all nine fields, including nulls, and replaces the claim's facts on each successful run. Booleans are `true`/`false` text. `documentsPresent` is derived in the UI, never persisted as a fact.
+- `agent_runs`, `agent_steps`, `llm_calls`: one call row per actual model call, including failures and repairs. Run statuses: `RUNNING`, `COMPLETED`, `ESCALATED`, `FAILED`. The run row is written in the final transaction with its terminal status; no pre-call `RUNNING` row.
+- The fixture adapter is deterministic, schema-validates its own output and imports neither AI SDK nor OpenRouter. BDD and worker smoke run fixture mode; no network, no API key.
+- The live adapter lazy-loads `ai` and `@openrouter/ai-sdk-provider`, uses `createOpenRouter({ compatibility: "strict" })`, `usage: { include: true }`, `provider: { require_parameters: true }`, `generateText` with `Output.object(...)`, temperature 0 and `maxRetries: 0`. `generateObject` is deprecated in AI SDK 7.
+- Cost is `providerMetadata.openrouter.usage.cost` in integer USD micros. Missing cost is `null`. Fixture cost is 0.
+- A terminal model failure writes a failed run, moves the claim to `NEEDS_HUMAN`, writes `CLAIM_FACTS_FAILED`, then fails the job with a terminal error. The job dead-letters; the worker loop survives.
+- Production has no worker until Slice 16. Live facts stay pending until then.
+
 ## Effect notes
 
 - Effect 4 uses `Context.Service`, not `Context.Tag`.
@@ -211,9 +230,9 @@ A second seeded case escalates on injury.
 
 ## Data model
 
-Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`.
+Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `agent_runs`, `agent_steps`, `llm_calls`.
 
-Planned domain tables: `extractions`, `checklist_items`, `policy_clauses`, `agent_runs`, `agent_steps`, `llm_calls`, `tool_calls`, `approvals`, `outbox`, `submissions`, `escalations`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
+Planned domain tables: `checklist_items`, `policy_clauses`, `tool_calls`, `approvals`, `outbox`, `submissions`, `escalations`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
 
 Keep auth tables separate from domain tables. Link domain data to `user.id` from Better Auth when needed.
 
@@ -295,6 +314,14 @@ Full process: `docs/pr-workflow.md`.
 - The BDD global setup kills the worker process group. Killing only `pnpm` leaves the `tsx` child alive and polling.
 - `unpdf` loads through a dynamic import inside the adapter. Keep it out of the application layer. If Next bundling breaks, add `serverExternalPackages: ["unpdf"]` and document it.
 - A broken or encrypted PDF is a terminal extraction failure. Do not turn it into a retry loop.
+- `replaceDocumentPages` must keep the claim row lock before the all-PDFs-`READY` check. Without it, two concurrent last-PDF transactions can miss the facts job.
+- `generateObject` is deprecated in AI SDK 7. Use `generateText` with `output: Output.object(...)`.
+- `require_parameters` belongs inside the OpenRouter model settings `provider` block. Usage cost needs `usage: { include: true }` and appears at `providerMetadata.openrouter.usage.cost`.
+- The BDD worker inherits `.env`. `e2e/global-setup.ts` must pass `LLM_MODE: "fixture"`; otherwise BDD makes live network calls.
+- `scripts/worker-smoke.ts` sets `LLM_MODE=fixture` before dynamic imports. Keep it key-free.
+- Trace request/response payloads are redacted. Never log or render prompt text. The UI shows run metadata and call rows only.
+- The facts trigger and `saveExtraction` both lock the claim row. Keep the facts + trace + state + events write in one transaction.
+- The facts job must fail terminal after an exhausted model budget. Write the failed run and `NEEDS_HUMAN` state first, then fail the job. Do not crash the worker.
 - `pnpm test:worker` refuses a database whose name does not end in `_test` or `_e2e`.
 - `scripts/worker-smoke.ts` sets `process.env.DATABASE_URL` before dynamic-importing `src`; static imports would read env too early.
 - `jobs.claim_id` is nullable so test `echo`/`fail` jobs exist without a claim.
