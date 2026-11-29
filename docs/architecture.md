@@ -184,9 +184,12 @@ browser upload -> createClaimFromPacket
 - A `READY` document short-circuits repeated jobs and returns its page count.
 - Non-PDF documents get no job and stay `PENDING`. The extraction status is
   PDF-only; consumers filter `mime = application/pdf`.
-- The detail page shows page numbers, character counts and a 400-character
-  preview. It is a server component and renders text with
-  `whitespace-pre-wrap`.
+- The claim page shows a compact document table. The document route
+  `/claims/[id]/documents/[documentId]?page=n` renders a page index and one
+  page of full text at a time. Full text never enters the claim detail payload.
+- The document route is a server component. It loads document metadata, the
+  page index and only the selected page text. Long pages scroll inside a
+  fixed-height pane; long documents use the page index.
 - No OCR and no page rendering. A scanned PDF has empty page text.
 - Extraction stays in `features/claims` because documents belong to the claim
   aggregate. Move it to its own slice only when a second consumer exists.
@@ -211,7 +214,8 @@ last PDF becomes READY
   -> restore placeholders
   -> validate shape and citation quotes against real pages
   -> one transaction: extractions, agent run, step, calls, claim state, events
-  -> claim detail: facts card, citation quotes, trace card
+  -> claim detail: facts table, citation links, quote panels, collapsed trace
+  -> document route: page index + one page of text
 ```
 
 - The facts job is `extract-claim-facts`, payload `{ claimId }`, idempotency key
@@ -257,7 +261,11 @@ last PDF becomes READY
 - `agent_runs`, `agent_steps` and `llm_calls` store the trace. One `llm_calls` row
   exists per actual call, including failures, repairs and fallback. Prompt
   version is `claim-facts/v1`. The trace UI shows metadata and call rows, not
-  request/response text.
+  request/response text. The trace card is collapsed to a summary line by
+  default and opens for failed or escalated runs.
+- The claim page renders facts in a flat, sortable table. It is a route-local
+  client component inside a server page. Citation links open the document route
+  at the cited page; the quote stays in the table.
 - A terminal model failure writes a failed run, moves the claim to
   `NEEDS_HUMAN`, writes `CLAIM_FACTS_FAILED`, then fails the job with a terminal
   error. The job dead-letters and the worker loop survives.

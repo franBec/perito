@@ -164,7 +164,7 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - Encrypted, broken and unreadable PDFs become `FAILED`, write `DOCUMENT_EXTRACTION_FAILED` with actor `worker`, and fail with a terminal `DocumentExtractionError`. The job dead-letters; the worker loop survives.
 - Non-PDF documents get no job and stay `PENDING`. Filter `mime = application/pdf` when checking extraction readiness.
 - Strip NUL bytes before storing page text. Postgres rejects `\u0000`.
-- The detail page shows page numbers, char counts and 400-character previews. No full text is sent to the UI.
+- The claim page shows a compact document table. The document route `/claims/[id]/documents/[documentId]?page=n` renders a page index and one page of full text at a time. Full page text never enters the claim detail payload.
 - No OCR and no page rendering. Scanned PDFs have empty page text.
 - Extraction stays inside `features/claims` until a second consumer exists.
 - Production has no worker service until Slice 16. Live PDFs stay `PENDING` until then.
@@ -182,6 +182,9 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - High confidence moves `RECEIVED -> TRIAGED`. Missing required fields or low confidence move `RECEIVED -> NEEDS_HUMAN`. Facts, trace, state and case events commit in one transaction. Do not call `transitionClaim` from this path.
 - `extractions` stores all nine fields, including nulls, and replaces the claim's facts on each successful run. Booleans are `true`/`false` text. `documentsPresent` is derived in the UI, never persisted as a fact.
 - `agent_runs`, `agent_steps`, `llm_calls`: one call row per actual model call, including failures and repairs. Run statuses: `RUNNING`, `COMPLETED`, `ESCALATED`, `FAILED`. The run row is written in the final transaction with its terminal status; no pre-call `RUNNING` row.
+- The claim detail page shows a compact, sortable facts table. Citation chips open the document route at the cited page; the quote stays in the facts table. The page remains a server component with route-local client islands.
+- The document route is server-rendered. It loads document metadata, the page index and only the selected page text. Long pages scroll inside a fixed-height pane; long documents use the page index instead of a full text dump.
+- The claim detail read path no longer loads `document_pages` text or 400-character previews.
 - The fixture adapter is deterministic, schema-validates its own output and imports neither AI SDK nor OpenRouter. BDD and worker smoke run fixture mode; no network, no API key.
 - The live adapter lazy-loads `ai` and `@openrouter/ai-sdk-provider`, uses `createOpenRouter({ compatibility: "strict" })`, `usage: { include: true }`, `provider: { require_parameters: true }`, `generateText` with `Output.object(...)`, temperature 0 and `maxRetries: 0`. `generateObject` is deprecated in AI SDK 7.
 - Cost is `providerMetadata.openrouter.usage.cost` in integer USD micros. Missing cost is `null`. Fixture cost is 0.

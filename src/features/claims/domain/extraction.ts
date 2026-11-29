@@ -34,13 +34,3 @@ export function classifyPdfError(error: unknown): PdfFailureReason {
 export function sanitizePageText(text: string): string {
   return text.replace(/\u0000/g, "");
 }
-
-export const DOCUMENT_PAGE_PREVIEW_LENGTH = 400;
-
-export function documentPagePreview(text: string): string {
-  const preview = text.slice(0, DOCUMENT_PAGE_PREVIEW_LENGTH);
-
-  return text.length > DOCUMENT_PAGE_PREVIEW_LENGTH
-    ? `${preview}…`
-    : preview;
-}

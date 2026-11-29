@@ -43,11 +43,12 @@ Done:
 - Claim state transition helper with atomic `case_events` writes.
 - Real-DB `pnpm test:worker` suite wired into CI `e2e`.
 - Claim intake and local document storage: `/claims` list, `/claims/new` form, multipart `POST /api/claims`, four-file demo packet, documents on the detail page.
-- PDF text extraction: one worker job per PDF, `document_pages`, document status, page counts and previews on the detail page.
+- PDF text extraction: one worker job per PDF, `document_pages`, document status, page counts and a compact document table on the detail page.
+- Document viewer route: page index and one page of full text at a time, with citation links from the facts table.
 - Broken PDFs become failed documents, write a case event and dead-letter the job without stopping the worker.
 - BDD flow `@flow:claim-intake` and `@flow:document-extraction`.
 - LLM service and citation-backed claim facts: redacted page prompt, fixture and OpenRouter adapters, repair/retry/fallback, citation validation, `extractions` and an `agent_runs`/`agent_steps`/`llm_calls` trace.
-- Facts card with citation anchors, quote panels and confidence badges; latest-run trace card on the claim detail page.
+- Facts table with sortable columns, citation links, quote panels and confidence badges; collapsed trace card; document viewer route for full page text.
 - BDD flow `@flow:fact-extraction`; worker smoke stays fixture-only.
 
 Not done:
@@ -316,7 +317,7 @@ Build:
 Acceptance:
 
 - Policy PDF produces one row per page with text.
-- Case page shows “Page 1..N” and text preview.
+- Document route shows the page index and page text.
 - Broken PDF escalates instead of crashing.
 - Unit test covers page splitting with a fixture.
 

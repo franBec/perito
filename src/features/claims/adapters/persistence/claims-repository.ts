@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import {
@@ -18,10 +18,11 @@ import {
 import { Db } from "@/effect/services/db";
 import type {
   ClaimDetail,
-  ClaimDocumentPage,
   ClaimFactView,
   ClaimRunView,
   ClaimSummary,
+  DocumentPageView,
+  DocumentTextView,
 } from "../../application/dto";
 import {
   ClaimsRepository,
@@ -33,8 +34,8 @@ import {
   claimFactDisplayValue,
   claimFactFieldLabel,
   claimFactNeedsReview,
+  isRequiredClaimFactField,
 } from "../../domain/claim-facts";
-import { documentPagePreview } from "../../domain/extraction";
 import { ConflictError, DatabaseError } from "@/lib/errors";
 
 function toLlmCallStatus(status: string): "COMPLETED" | "FAILED" {
@@ -113,37 +114,6 @@ export const ClaimsRepositoryLive = Layer.effect(
               .where(eq(documents.claimId, id))
               .orderBy(asc(documents.createdAt), asc(documents.id));
 
-            const documentIds = documentRows.map((document) => document.id);
-            const pageRows =
-              documentIds.length === 0
-                ? []
-                : await db
-                    .select({
-                      documentId: documentPages.documentId,
-                      pageNumber: documentPages.pageNumber,
-                      charCount: documentPages.charCount,
-                      text: documentPages.text,
-                    })
-                    .from(documentPages)
-                    .where(inArray(documentPages.documentId, documentIds))
-                    .orderBy(
-                      asc(documentPages.documentId),
-                      asc(documentPages.pageNumber),
-                    );
-
-            const pagesByDocument = new Map<string, ClaimDocumentPage[]>();
-
-            for (const page of pageRows) {
-              const pages = pagesByDocument.get(page.documentId) ?? [];
-
-              pages.push({
-                pageNumber: page.pageNumber,
-                charCount: page.charCount,
-                preview: documentPagePreview(page.text),
-              });
-              pagesByDocument.set(page.documentId, pages);
-            }
-
             const factRows = await db
               .select({
                 field: extractions.field,
@@ -191,6 +161,7 @@ export const ClaimsRepositoryLive = Layer.effect(
                       label: claimFactFieldLabel(field),
                       value: claimFactDisplayValue(field, value),
                       confidence,
+                      required: isRequiredClaimFactField(field),
                       citation,
                       needsReview: claimFactNeedsReview(
                         field,
@@ -264,10 +235,7 @@ export const ClaimsRepositoryLive = Layer.effect(
               summary: row.summary,
               client,
               policy,
-              documents: documentRows.map((document) => ({
-                ...document,
-                pages: pagesByDocument.get(document.id) ?? [],
-              })),
+              documents: documentRows,
               facts,
               latestRun,
             };
@@ -568,6 +536,89 @@ export const ClaimsRepositoryLive = Layer.effect(
                 createdAt: input.now,
               });
             });
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      findDocumentText: (input) =>
+        Effect.tryPromise({
+          try: async (): Promise<DocumentTextView | null> => {
+            const [row] = await db
+              .select({
+                id: documents.id,
+                claimId: documents.claimId,
+                kind: documents.kind,
+                filename: documents.filename,
+                mime: documents.mime,
+                sizeBytes: documents.sizeBytes,
+                pageCount: documents.pageCount,
+                extractionStatus: documents.extractionStatus,
+                extractionError: documents.extractionError,
+              })
+              .from(documents)
+              .where(
+                and(
+                  eq(documents.id, input.documentId),
+                  eq(documents.claimId, input.claimId),
+                ),
+              )
+              .limit(1);
+
+            if (!row) {
+              return null;
+            }
+
+            const pageRows = await db
+              .select({
+                pageNumber: documentPages.pageNumber,
+                charCount: documentPages.charCount,
+              })
+              .from(documentPages)
+              .where(eq(documentPages.documentId, row.id))
+              .orderBy(asc(documentPages.pageNumber));
+
+            const requestedPage =
+              Number.isInteger(input.pageNumber) && input.pageNumber > 0
+                ? input.pageNumber
+                : 1;
+            const selectedPageNumber =
+              pageRows.length === 0
+                ? null
+                : Math.min(requestedPage, pageRows.length);
+            let selectedPage: DocumentPageView | null = null;
+
+            if (selectedPageNumber !== null) {
+              const [page] = await db
+                .select({
+                  pageNumber: documentPages.pageNumber,
+                  charCount: documentPages.charCount,
+                  text: documentPages.text,
+                })
+                .from(documentPages)
+                .where(
+                  and(
+                    eq(documentPages.documentId, row.id),
+                    eq(documentPages.pageNumber, selectedPageNumber),
+                  ),
+                )
+                .limit(1);
+
+              selectedPage = page ?? null;
+            }
+
+            return {
+              claimId: row.claimId,
+              id: row.id,
+              kind: row.kind,
+              filename: row.filename,
+              mime: row.mime,
+              sizeBytes: row.sizeBytes,
+              pageCount: row.pageCount ?? pageRows.length,
+              extractionStatus: row.extractionStatus,
+              extractionError: row.extractionError,
+              pages: pageRows,
+              selectedPage,
+            };
           },
           catch: (cause) => new DatabaseError({ cause }),
         }),

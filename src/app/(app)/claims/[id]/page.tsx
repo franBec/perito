@@ -1,7 +1,16 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import {
   documentKindLabel,
   getClaimDetail,
@@ -11,6 +20,8 @@ import {
 } from "@/features/claims";
 import { runQuery } from "@/lib/query";
 
+import { ClaimFactsTable } from "./claim-facts-table";
+
 const euro = new Intl.NumberFormat("en-GB", {
   style: "currency",
   currency: "EUR",
@@ -19,6 +30,15 @@ const euro = new Intl.NumberFormat("en-GB", {
 const sizeFormat = new Intl.NumberFormat("en-GB", {
   maximumFractionDigits: 1,
 });
+
+const usdFormat = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 6,
+  maximumFractionDigits: 6,
+});
+
+const integerFormat = new Intl.NumberFormat("en-GB");
 
 function formatFranquia(cents: number): string {
   return euro.format(cents / 100);
@@ -35,15 +55,6 @@ function formatBytes(bytes: number): string {
 
   return `${sizeFormat.format(bytes / (1024 * 1024))} MB`;
 }
-
-const usdFormat = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 6,
-  maximumFractionDigits: 6,
-});
-
-const integerFormat = new Intl.NumberFormat("en-GB");
 
 function formatUsdMicros(micros: number | null): string {
   return micros === null ? "—" : usdFormat.format(micros / 1_000_000);
@@ -87,6 +98,20 @@ function runStatusVariant(
   return "outline";
 }
 
+function documentStatusVariant(
+  document: ClaimDocument,
+): "secondary" | "destructive" | "outline" {
+  if (document.extractionStatus === "FAILED") {
+    return "destructive";
+  }
+
+  if (document.extractionStatus === "READY") {
+    return "secondary";
+  }
+
+  return "outline";
+}
+
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-4">
@@ -112,103 +137,54 @@ function extractionLabel(document: ClaimDocument): string {
   return "Extraction pending";
 }
 
-function DocumentExtraction({ document }: { document: ClaimDocument }) {
-  if (document.mime !== "application/pdf") {
+function documentTextHref(
+  claimId: string,
+  document: ClaimDocument,
+): string | null {
+  if (
+    document.mime !== "application/pdf" ||
+    document.extractionStatus !== "READY"
+  ) {
     return null;
   }
 
-  if (document.extractionStatus === "PENDING") {
-    return (
-      <p className="mt-2 text-sm text-muted-foreground">
-        Text extraction pending.
-      </p>
-    );
-  }
-
-  if (document.extractionStatus === "FAILED") {
-    return (
-      <p className="mt-2 text-sm text-muted-foreground">
-        Text extraction failed:{" "}
-        {document.extractionError ?? "Unknown extraction error."}
-      </p>
-    );
-  }
-
-  if (document.pages.length === 0) {
-    return (
-      <p className="mt-2 text-sm text-muted-foreground">
-        No text layer found in this PDF.
-      </p>
-    );
-  }
-
-  return (
-    <div className="mt-3 space-y-4 border-t pt-3">
-      {document.pages.map((page) => (
-        <div
-          key={page.pageNumber}
-          id={`document-${document.id}-page-${page.pageNumber}`}
-          className="scroll-mt-24 space-y-1"
-        >
-          <p className="font-mono text-xs text-muted-foreground">
-            Page {page.pageNumber} · {page.charCount} chars
-          </p>
-          <p className="whitespace-pre-wrap break-words text-sm">
-            {page.preview.length > 0 ? (
-              page.preview
-            ) : (
-              <span className="text-muted-foreground">
-                No text on this page.
-              </span>
-            )}
-          </p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function FactCitation({ fact }: { fact: ClaimFactView }) {
-  if (fact.citation === null) {
-    return null;
-  }
-
-  return (
-    <div className="space-y-1">
-      <a
-        href={`#document-${fact.citation.documentId}-page-${fact.citation.pageNumber}`}
-        className="inline-block text-xs underline underline-offset-2"
-      >
-        {fact.citation.documentFilename} · page {fact.citation.pageNumber}
-      </a>
-      <details className="text-xs">
-        <summary className="cursor-pointer select-none text-muted-foreground">
-          Quote
-        </summary>
-        <blockquote className="mt-1 whitespace-pre-wrap break-words border-l-2 pl-2 text-muted-foreground">
-          {fact.citation.quote}
-        </blockquote>
-      </details>
-    </div>
-  );
+  return `/claims/${claimId}/documents/${document.id}?page=1`;
 }
 
 function ExtractedFacts({
+  claimId,
   state,
   facts,
   documents,
   latestRun,
 }: {
+  claimId: string;
   state: string;
   facts: ClaimFactView[];
   documents: ClaimDocument[];
   latestRun: ClaimRunView | null;
 }) {
+  const requiredFacts = facts.filter((fact) => fact.required);
+  const requiredPresent = requiredFacts.filter(
+    (fact) => fact.value !== null,
+  ).length;
+  const needsReview =
+    facts.some((fact) => fact.needsReview) || state === "NEEDS_HUMAN";
+
   return (
     <Card data-testid="claim-facts">
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <CardTitle>Extracted facts</CardTitle>
-        {state === "NEEDS_HUMAN" ? (
+        {facts.length > 0 ? (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">
+              {requiredPresent}/{requiredFacts.length} required
+            </span>
+            {needsReview ? (
+              <Badge variant="destructive">Needs review</Badge>
+            ) : null}
+          </div>
+        ) : needsReview ? (
           <Badge variant="destructive">Needs review</Badge>
         ) : null}
       </CardHeader>
@@ -225,44 +201,13 @@ function ExtractedFacts({
             </p>
           )
         ) : (
-          <ul className="divide-y">
-            {facts.map((fact) => (
-              <li
-                key={fact.field}
-                className="space-y-1 py-3 first:pt-0 last:pb-0"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-sm font-medium">{fact.label}</p>
-                    <p
-                      className={
-                        fact.value === null
-                          ? "text-sm text-muted-foreground"
-                          : "text-sm"
-                      }
-                    >
-                      {fact.value ?? "Not found"}
-                    </p>
-                    <FactCitation fact={fact} />
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="text-xs text-muted-foreground">
-                      {fact.confidence}%
-                    </span>
-                    {fact.needsReview ? (
-                      <Badge variant="destructive">Needs review</Badge>
-                    ) : null}
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ClaimFactsTable claimId={claimId} facts={facts} />
+            <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
+              Documents present: {documentsPresentLabel(documents)}
+            </p>
+          </>
         )}
-        {facts.length > 0 ? (
-          <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
-            Documents present: {documentsPresentLabel(documents)}
-          </p>
-        ) : null}
       </CardContent>
     </Card>
   );
@@ -270,7 +215,7 @@ function ExtractedFacts({
 
 function TraceCard({ run }: { run: ClaimRunView | null }) {
   return (
-    <Card>
+    <Card data-testid="claim-trace">
       <CardHeader>
         <CardTitle>Trace</CardTitle>
       </CardHeader>
@@ -281,94 +226,243 @@ function TraceCard({ run }: { run: ClaimRunView | null }) {
             are ready.
           </p>
         ) : (
-          <div className="space-y-3">
-            <dl className="grid gap-2 text-sm sm:grid-cols-2">
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted-foreground">Status</dt>
-                <dd>
-                  <Badge variant={runStatusVariant(run.status)}>
-                    {run.status}
-                  </Badge>
-                </dd>
+          <details className="group" open={run.status !== "COMPLETED"}>
+            <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <Badge variant={runStatusVariant(run.status)}>
+                {run.status}
+              </Badge>
+              <span className="truncate font-mono text-xs text-muted-foreground">
+                {run.model}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {integerFormat.format(run.inputTokens + run.outputTokens)}{" "}
+                tokens
+              </span>
+              <span className="font-mono text-xs text-muted-foreground">
+                {formatUsdMicros(run.costUsdMicros)}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {formatLatency(run.latencyMs)}
+              </span>
+              <span className="ml-auto text-xs text-muted-foreground group-open:hidden">
+                Show
+              </span>
+              <span className="ml-auto hidden text-xs text-muted-foreground group-open:inline">
+                Hide
+              </span>
+            </summary>
+            <div className="mt-3 space-y-3">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-muted-foreground">
+                <span>
+                  Prompt{" "}
+                  <span className="font-mono text-foreground">
+                    {run.promptVersion}
+                  </span>
+                </span>
+                <span>
+                  Tokens{" "}
+                  <span className="text-foreground">
+                    {integerFormat.format(run.inputTokens)} in ·{" "}
+                    {integerFormat.format(run.outputTokens)} out
+                  </span>
+                </span>
               </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted-foreground">Model</dt>
-                <dd className="truncate font-mono text-xs">{run.model}</dd>
+              {run.error ? (
+                <p className="text-sm text-destructive">{run.error}</p>
+              ) : null}
+              <div className="space-y-2 border-t pt-3">
+                {run.calls.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No model calls recorded.
+                  </p>
+                ) : (
+                  run.calls.map((call) => (
+                    <details
+                      key={call.id}
+                      className="rounded-md border px-3 py-2"
+                    >
+                      <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
+                        <span className="font-medium">
+                          Attempt {call.attempt}
+                        </span>
+                        <span className="truncate font-mono text-xs text-muted-foreground">
+                          {call.model}
+                        </span>
+                        <Badge
+                          variant={
+                            call.status === "FAILED"
+                              ? "destructive"
+                              : "secondary"
+                          }
+                        >
+                          {call.status}
+                        </Badge>
+                        <span className="ml-auto text-xs text-muted-foreground">
+                          {integerFormat.format(call.inputTokens)} in ·{" "}
+                          {integerFormat.format(call.outputTokens)} out ·{" "}
+                          {formatUsdMicros(call.costUsdMicros)} ·{" "}
+                          {formatLatency(call.latencyMs)}
+                        </span>
+                      </summary>
+                      {call.error ? (
+                        <p className="mt-2 text-xs text-destructive">
+                          {call.error}
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          No error.
+                        </p>
+                      )}
+                    </details>
+                  ))
+                )}
               </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted-foreground">Prompt</dt>
-                <dd className="font-mono text-xs">{run.promptVersion}</dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted-foreground">Tokens</dt>
-                <dd className="text-right">
-                  {integerFormat.format(run.inputTokens + run.outputTokens)} (
-                  {integerFormat.format(run.inputTokens)} in ·{" "}
-                  {integerFormat.format(run.outputTokens)} out)
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted-foreground">Cost</dt>
-                <dd className="font-mono text-xs">
-                  {formatUsdMicros(run.costUsdMicros)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted-foreground">Latency</dt>
-                <dd>{formatLatency(run.latencyMs)}</dd>
-              </div>
-            </dl>
-            {run.error ? (
-              <p className="text-sm text-destructive">{run.error}</p>
-            ) : null}
-            <div className="space-y-2 border-t pt-3">
-              {run.calls.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No model calls recorded.
-                </p>
-              ) : (
-                run.calls.map((call) => (
-                  <details
-                    key={call.id}
-                    className="rounded-md border px-3 py-2"
-                  >
-                    <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
-                      <span className="font-medium">
-                        Attempt {call.attempt}
-                      </span>
-                      <span className="truncate font-mono text-xs text-muted-foreground">
-                        {call.model}
-                      </span>
-                      <Badge
-                        variant={
-                          call.status === "FAILED"
-                            ? "destructive"
-                            : "secondary"
-                        }
-                      >
-                        {call.status}
-                      </Badge>
-                      <span className="ml-auto text-xs text-muted-foreground">
-                        {integerFormat.format(call.inputTokens)} in ·{" "}
-                        {integerFormat.format(call.outputTokens)} out ·{" "}
-                        {formatUsdMicros(call.costUsdMicros)} ·{" "}
-                        {formatLatency(call.latencyMs)}
-                      </span>
-                    </summary>
-                    {call.error ? (
-                      <p className="mt-2 text-xs text-destructive">
-                        {call.error}
-                      </p>
-                    ) : (
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        No error.
-                      </p>
-                    )}
-                  </details>
-                ))
-              )}
             </div>
-          </div>
+          </details>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function DocumentStatus({ document }: { document: ClaimDocument }) {
+  if (document.mime !== "application/pdf") {
+    return <span className="text-sm text-muted-foreground">—</span>;
+  }
+
+  return (
+    <div className="space-y-1">
+      <Badge variant={documentStatusVariant(document)}>
+        {extractionLabel(document)}
+      </Badge>
+      {document.extractionStatus === "FAILED" ? (
+        <p className="max-w-[14rem] whitespace-normal text-xs text-muted-foreground">
+          {document.extractionError ?? "Unknown extraction error."}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function DocumentAction({
+  claimId,
+  document,
+}: {
+  claimId: string;
+  document: ClaimDocument;
+}) {
+  const href = documentTextHref(claimId, document);
+
+  if (href === null) {
+    return <span className="text-sm text-muted-foreground">—</span>;
+  }
+
+  return (
+    <Link
+      href={href}
+      className="text-sm underline underline-offset-2 hover:text-muted-foreground"
+    >
+      View text
+    </Link>
+  );
+}
+
+function DocumentsCard({
+  claimId,
+  documents,
+}: {
+  claimId: string;
+  documents: ClaimDocument[];
+}) {
+  return (
+    <Card id="documents" className="scroll-mt-24">
+      <CardHeader>
+        <CardTitle>Documents</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {documents.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No documents yet.</p>
+        ) : (
+          <>
+            <div className="hidden lg:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-[44%] text-xs font-normal text-muted-foreground">
+                      Document
+                    </TableHead>
+                    <TableHead className="text-xs font-normal text-muted-foreground">
+                      Pages
+                    </TableHead>
+                    <TableHead className="text-xs font-normal text-muted-foreground">
+                      Status
+                    </TableHead>
+                    <TableHead className="text-right text-xs font-normal text-muted-foreground">
+                      Action
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {documents.map((document) => (
+                    <TableRow key={document.id}>
+                      <TableCell className="whitespace-normal py-3">
+                        <p className="truncate text-sm font-medium">
+                          {document.filename}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {documentKindLabel(document.kind)} ·{" "}
+                          {formatBytes(document.sizeBytes)}
+                        </p>
+                      </TableCell>
+                      <TableCell className="py-3 text-sm">
+                        {document.pageCount !== null
+                          ? formatPageCount(document.pageCount)
+                          : "—"}
+                      </TableCell>
+                      <TableCell className="whitespace-normal py-3">
+                        <DocumentStatus document={document} />
+                      </TableCell>
+                      <TableCell className="py-3 text-right">
+                        <DocumentAction
+                          claimId={claimId}
+                          document={document}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            <ul className="divide-y lg:hidden">
+              {documents.map((document) => (
+                <li
+                  key={document.id}
+                  className="space-y-2 py-3 first:pt-0 last:pb-0"
+                >
+                  <div>
+                    <p className="truncate text-sm font-medium">
+                      {document.filename}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {documentKindLabel(document.kind)} ·{" "}
+                      {formatBytes(document.sizeBytes)}
+                      {document.pageCount !== null
+                        ? ` · ${formatPageCount(document.pageCount)}`
+                        : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <DocumentStatus document={document} />
+                    <DocumentAction
+                      claimId={claimId}
+                      document={document}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </CardContent>
     </Card>
@@ -455,6 +549,7 @@ export default async function ClaimDetailPage({
       </Card>
 
       <ExtractedFacts
+        claimId={claim.id}
         state={claim.state}
         facts={claim.facts}
         documents={claim.documents}
@@ -463,53 +558,7 @@ export default async function ClaimDetailPage({
 
       <TraceCard run={claim.latestRun} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Documents</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {claim.documents.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No documents yet.</p>
-          ) : (
-            <ul className="divide-y">
-              {claim.documents.map((document) => (
-                <li
-                  key={document.id}
-                  className="space-y-2 py-3 first:pt-0 last:pb-0"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
-                        {document.filename}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {documentKindLabel(document.kind)} · {document.mime} ·{" "}
-                        {formatBytes(document.sizeBytes)}
-                        {document.pageCount !== null &&
-                        document.pageCount > 0
-                          ? ` · ${formatPageCount(document.pageCount)}`
-                          : ""}
-                      </p>
-                    </div>
-                    {document.mime === "application/pdf" ? (
-                      <Badge
-                        variant={
-                          document.extractionStatus === "FAILED"
-                            ? "destructive"
-                            : "secondary"
-                        }
-                      >
-                        {extractionLabel(document)}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <DocumentExtraction document={document} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      <DocumentsCard claimId={claim.id} documents={claim.documents} />
     </div>
   );
 }

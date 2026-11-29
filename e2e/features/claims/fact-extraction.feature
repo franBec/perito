@@ -15,5 +15,9 @@ Feature: Claim fact extraction
     And I see "AA-12-BB"
     When I open the first fact citation
     Then I see the citation quote "Número de apólice: AP-2024-88421"
+    When I open the first fact source
+    Then I see "Page 1"
+    And I see "Número de apólice: AP-2024-88421"
+    When I go back to the claim
     When I reload the page
     Then I see "AP-2024-88421"

@@ -19,12 +19,6 @@ export type ClaimDetailPolicy = {
   franquiaCents: number;
 };
 
-export type ClaimDocumentPage = {
-  pageNumber: number;
-  charCount: number;
-  preview: string;
-};
-
 export type ClaimDocument = {
   id: string;
   kind: DocumentKind;
@@ -34,7 +28,6 @@ export type ClaimDocument = {
   pageCount: number | null;
   extractionStatus: DocumentExtractionStatus;
   extractionError: string | null;
-  pages: ClaimDocumentPage[];
   createdAt: Date;
 };
 
@@ -62,8 +55,34 @@ export type ClaimFactView = {
   label: string;
   value: string | null;
   confidence: number;
+  required: boolean;
   citation: ClaimFactCitationView | null;
   needsReview: boolean;
+};
+
+export type DocumentPageMeta = {
+  pageNumber: number;
+  charCount: number;
+};
+
+export type DocumentPageView = {
+  pageNumber: number;
+  charCount: number;
+  text: string;
+};
+
+export type DocumentTextView = {
+  claimId: string;
+  id: string;
+  kind: DocumentKind;
+  filename: string;
+  mime: string;
+  sizeBytes: number;
+  pageCount: number | null;
+  extractionStatus: DocumentExtractionStatus;
+  extractionError: string | null;
+  pages: DocumentPageMeta[];
+  selectedPage: DocumentPageView | null;
 };
 
 export type ClaimRunCallView = {

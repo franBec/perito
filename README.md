@@ -39,7 +39,7 @@ Claim intake, PDF text extraction, and citation-backed fact extraction work. Wha
 - Standard error boundary: `ActionResult` for actions, RFC 9457 problem responses for routes.
 - Hexagonal layer rules enforced by `dependency-cruiser` and policy tests.
 - Durable Postgres job queue and worker with leases, retries and dead-letter.
-- Claim packet upload with local document storage, PDF page text, and document previews.
+- Claim packet upload with local document storage, PDF page text, and a document viewer route.
 - LLM claim fact extraction with page citations, confidence badges, repair/fallback and a per-call trace.
 - Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction and fact extraction.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.

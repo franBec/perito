@@ -39,6 +39,12 @@ export function claimFactFieldLabel(field: ClaimFactField): string {
   return CLAIM_FACT_LABELS[field];
 }
 
+export function isRequiredClaimFactField(field: ClaimFactField): boolean {
+  return (REQUIRED_CLAIM_FACT_FIELDS as readonly ClaimFactField[]).includes(
+    field,
+  );
+}
+
 export const citationSchema = z.object({
   documentId: z.string().min(1).describe("The document id from the page block."),
   pageNumber: z
@@ -331,9 +337,7 @@ export function claimFactNeedsReview(
   hasCitation: boolean,
 ): boolean {
   if (value === null) {
-    return (REQUIRED_CLAIM_FACT_FIELDS as readonly ClaimFactField[]).includes(
-      field,
-    );
+    return isRequiredClaimFactField(field);
   }
 
   if (confidence < LOW_CONFIDENCE_THRESHOLD) {

@@ -2,7 +2,7 @@ import { Context, type Effect } from "effect";
 
 import type { AppError } from "@/lib/errors";
 
-import type { ClaimDetail, ClaimSummary } from "../dto";
+import type { ClaimDetail, ClaimSummary, DocumentTextView } from "../dto";
 import type { ClaimState, ClaimType } from "../../domain/claim";
 import type {
   DocumentExtractionStatus,
@@ -78,6 +78,11 @@ export interface ClaimsRepositoryShape {
     message: string;
     now: Date;
   }): Effect.Effect<void, AppError>;
+  findDocumentText(input: {
+    claimId: string;
+    documentId: string;
+    pageNumber: number;
+  }): Effect.Effect<DocumentTextView | null, AppError>;
 }
 
 export class ClaimsRepository extends Context.Service<
