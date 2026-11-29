@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 
 import {
   isLlmCallError,
+  LlmConfigurationError,
   LlmInvalidOutputError,
   type LlmCallError,
 } from "@/lib/errors";
@@ -41,6 +42,16 @@ export type FixtureClaimFacts = {
   description: FixtureCitedString;
   counterparty: FixtureCitedString;
   injury: FixtureCitedBoolean;
+};
+
+type FixturePolicyClause = {
+  clauseRef: string;
+  title: string;
+  coverageTopic: string;
+  documentId: string;
+  pageNumber: number;
+  quote: string;
+  confidence: number;
 };
 
 type PageRef = {
@@ -178,9 +189,93 @@ export function generateFixtureFacts(
   };
 }
 
+const CLAUSE_TOPIC_TITLES: Record<string, string> = {
+  COVERAGE: "Coverage",
+  FRANCHISE: "Franchise",
+  EXCLUSION: "Exclusion",
+  NOTIFICATION_DEADLINE: "Notification deadline",
+  DOCUMENTATION: "Required documents",
+  OTHER: "Policy clause",
+};
+
+export function fixtureCoverageTopic(text: string): string {
+  if (/exclu/i.test(text)) {
+    return "EXCLUSION";
+  }
+
+  if (/franquia/i.test(text)) {
+    return "FRANCHISE";
+  }
+
+  if (/prazo|comunicar|participa/i.test(text)) {
+    return "NOTIFICATION_DEADLINE";
+  }
+
+  if (/declara[çc][ãa]o|documento/i.test(text)) {
+    return "DOCUMENTATION";
+  }
+
+  if (/cobertura|colis[ãa]o/i.test(text)) {
+    return "COVERAGE";
+  }
+
+  return "OTHER";
+}
+
+const CLAUSE_HEADING = /^Cl[áa]usula\s+([0-9]+(?:\.[0-9]+)*)\s*$/i;
+const CLAUSE_INLINE =
+  /^Cl[áa]usula\s+([0-9]+(?:\.[0-9]+)*)\s*[-–—:]\s*(.+)$/i;
+
+export function generateFixturePolicyClauses(
+  metadata: LlmGenerateObjectInput<unknown>["metadata"],
+): { clauses: FixturePolicyClause[] } {
+  const clauses: FixturePolicyClause[] = [];
+
+  for (const page of pagesOf(metadata)) {
+    const lines = page.text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+
+    for (const [index, line] of lines.entries()) {
+      const inline = line.match(CLAUSE_INLINE);
+      const heading = inline === null ? line.match(CLAUSE_HEADING) : null;
+      const clauseRef = inline?.[1] ?? heading?.[1];
+      const quote = inline?.[2] ?? lines[index + 1];
+
+      if (clauseRef === undefined || quote === undefined) {
+        continue;
+      }
+
+      const coverageTopic = fixtureCoverageTopic(quote);
+
+      clauses.push({
+        clauseRef,
+        title: CLAUSE_TOPIC_TITLES[coverageTopic] ?? "Policy clause",
+        coverageTopic,
+        documentId: page.documentId,
+        pageNumber: page.pageNumber,
+        quote,
+        confidence: 92,
+      });
+    }
+  }
+
+  return { clauses };
+}
+
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
+
+type FixtureGenerator = (
+  metadata: LlmGenerateObjectInput<unknown>["metadata"],
+) => unknown;
+
+const FIXTURE_GENERATORS: Record<string, FixtureGenerator> = {
+  claim_facts: generateFixtureFacts,
+  policy_clauses: generateFixturePolicyClauses,
+};
 
 export const FixtureLlm: LlmShape = {
   generateObject: <T>(
@@ -188,12 +283,22 @@ export const FixtureLlm: LlmShape = {
   ): Effect.Effect<LlmGeneration<T>, LlmCallError> =>
     Effect.try({
       try: () => {
-        const facts = generateFixtureFacts(input.metadata);
-        const rawText = JSON.stringify(facts);
+        const modelId = `fixture/${input.model}`;
+        const generator = FIXTURE_GENERATORS[input.schemaName];
+
+        if (generator === undefined) {
+          throw new LlmConfigurationError({
+            message: `The fixture does not support schema ${input.schemaName}.`,
+            modelId,
+          });
+        }
+
+        const candidate = generator(input.metadata);
+        const rawText = JSON.stringify(candidate);
 
         return {
-          object: input.schema.parse(facts),
-          modelId: `fixture/${input.model}`,
+          object: input.schema.parse(candidate),
+          modelId,
           inputTokens: estimateTokens(input.system + input.prompt),
           outputTokens: estimateTokens(rawText),
           costUsdMicros: 0,
@@ -208,7 +313,7 @@ export const FixtureLlm: LlmShape = {
         isLlmCallError(cause)
           ? cause
           : new LlmInvalidOutputError({
-              message: "The fixture could not produce schema-valid claim facts.",
+              message: `The fixture could not produce schema-valid output for ${input.schemaName}.`,
               modelId: `fixture/${input.model}`,
               cause,
             }),

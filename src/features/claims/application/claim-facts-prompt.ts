@@ -6,21 +6,25 @@ import type {
 import { createSensitiveRedactor } from "@/features/llm";
 
 import type { ClaimType } from "../domain/claim";
+import type { DocumentKind } from "../domain/document";
 import {
-  documentKindLabel,
-  type DocumentKind,
-} from "../domain/document";
+  MAX_PAGE_PROMPT_CHARS,
+  MAX_TOTAL_PROMPT_CHARS,
+  buildPromptDocumentBlocks,
+} from "./prompt-blocks";
+
+export {
+  MAX_PAGE_PROMPT_CHARS,
+  MAX_TOTAL_PROMPT_CHARS,
+} from "./prompt-blocks";
 
 export const CLAIM_FACTS_PROMPT_VERSION = "claim-facts/v1";
-
-export const MAX_PAGE_PROMPT_CHARS = 8_000;
-export const MAX_TOTAL_PROMPT_CHARS = 40_000;
 
 export type ClaimFactsPromptDocument = {
   id: string;
   filename: string;
   kind: DocumentKind;
-  pages: Array<{ pageNumber: number; text: string }>;
+  pages: ReadonlyArray<{ pageNumber: number; text: string }>;
 };
 
 export type BuiltClaimFactsPrompt = {
@@ -59,90 +63,26 @@ export function buildClaimFactsPrompt(input: {
   sensitive?: SensitiveValues;
 }): BuiltClaimFactsPrompt {
   const redactor = createSensitiveRedactor(input.sensitive);
-  const blocks: string[] = [];
-  const metadataDocuments: LlmDocumentMetadata[] = [];
-  let remaining = MAX_TOTAL_PROMPT_CHARS;
-  let omittedPages = 0;
-
-  for (const document of input.documents) {
-    const redactedFilename = redactor.redact(document.filename);
-    const metadataPages: LlmDocumentMetadata["pages"] = [];
-
-    for (const page of document.pages) {
-      if (remaining <= 0) {
-        omittedPages += 1;
-        continue;
-      }
-
-      const redactedText = redactor.redact(page.text);
-      const perPageText = redactedText.slice(0, MAX_PAGE_PROMPT_CHARS);
-      const includedText = perPageText.slice(0, remaining);
-      const omittedChars = redactedText.length - includedText.length;
-      remaining -= includedText.length;
-
-      const truncation =
-        omittedChars > 0
-          ? `\n[truncated: ${omittedChars} characters omitted]`
-          : "";
-
-      blocks.push(
-        [
-          `[DOCUMENT id=${document.id} filename=${redactedFilename} page=${page.pageNumber}]`,
-          `${includedText}${truncation}`,
-          "[/DOCUMENT]",
-        ].join("\n"),
-      );
-
-      metadataPages.push({
-        pageNumber: page.pageNumber,
-        text: includedText,
-      });
-    }
-
-    if (metadataPages.length > 0) {
-      metadataDocuments.push({
-        id: document.id,
-        filename: redactedFilename,
-        pages: metadataPages,
-      });
-    }
-  }
-
-  const documentList = metadataDocuments
-    .map((document) => {
-      const source = input.documents.find(
-        (candidate) => candidate.id === document.id,
-      );
-      const label =
-        source === undefined ? "Document" : documentKindLabel(source.kind);
-
-      return `- id=${document.id} filename=${document.filename} kind=${label} pages=${document.pages.length}`;
-    })
-    .join("\n");
-
-  const omittedNote =
-    omittedPages > 0
-      ? `\n\n[${omittedPages} page(s) omitted by the input limit]`
-      : "";
+  const built = buildPromptDocumentBlocks({
+    documents: input.documents,
+    redactor,
+  });
 
   const prompt = [
     `Claim type: ${input.claimType} (${claimTypeLabel(input.claimType)})`,
     "Document pages provided:",
-    documentList.length > 0 ? documentList : "- none",
+    built.documentList.length > 0 ? built.documentList : "- none",
     "",
-    ...blocks,
-    omittedNote,
+    ...built.blocks,
+    built.omittedNote,
   ].join("\n");
 
   return {
     system: CLAIM_FACTS_SYSTEM_PROMPT,
     prompt,
     redactor,
-    metadata: { documents: metadataDocuments },
-    documentCount: metadataDocuments.length,
-    pageCount: metadataDocuments.reduce(
-      (total, document) => total + document.pages.length,
-      0,
-    ),
+    metadata: { documents: built.metadataDocuments },
+    documentCount: built.metadataDocuments.length,
+    pageCount: built.pageCount,
   };
 }

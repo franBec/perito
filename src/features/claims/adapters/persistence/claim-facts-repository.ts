@@ -12,6 +12,7 @@ import {
   documentPages,
   documents,
   extractions,
+  jobs,
   llmCalls,
   policies,
 } from "@/db/schema";
@@ -109,6 +110,7 @@ export const ClaimFactsRepositoryLive = Layer.effect(
               .where(
                 and(
                   eq(agentRuns.claimId, claimId),
+                  eq(agentRuns.kind, "CLAIM_FACTS"),
                   inArray(agentRuns.status, ["COMPLETED", "ESCALATED"]),
                 ),
               )
@@ -217,6 +219,7 @@ export const ClaimFactsRepositoryLive = Layer.effect(
                 await tx.insert(agentRuns).values({
                   id: input.run.id,
                   claimId: input.claimId,
+                  kind: input.run.kind,
                   status: input.run.status,
                   model: input.run.model,
                   promptVersion: input.run.promptVersion,
@@ -291,6 +294,27 @@ export const ClaimFactsRepositoryLive = Layer.effect(
                   payload: input.event.payload,
                   createdAt: input.event.createdAt,
                 });
+
+                if (input.followUpJobs.length > 0) {
+                  await tx
+                    .insert(jobs)
+                    .values(
+                      input.followUpJobs.map((job) => ({
+                        id: job.id,
+                        claimId: input.claimId,
+                        step: job.step,
+                        payload: job.payload,
+                        status: "PENDING" as const,
+                        attempts: 0,
+                        maxAttempts: 3,
+                        runAfter: input.now,
+                        idempotencyKey: job.idempotencyKey,
+                        createdAt: input.now,
+                        updatedAt: input.now,
+                      })),
+                    )
+                    .onConflictDoNothing({ target: jobs.idempotencyKey });
+                }
 
                 return { kind: "ok" as const, state, version };
               }),

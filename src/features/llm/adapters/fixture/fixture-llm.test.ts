@@ -1,9 +1,14 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { claimFactsSchema } from "@/features/claims";
+import { claimFactsSchema, policyClausesSchema } from "@/features/claims";
+import { LlmConfigurationError } from "@/lib/errors";
 
-import { FixtureLlm, generateFixtureFacts } from "./fixture-llm";
+import {
+  FixtureLlm,
+  generateFixtureFacts,
+  generateFixturePolicyClauses,
+} from "./fixture-llm";
 
 const policyText = [
   "Atlântica Seguros",
@@ -105,5 +110,94 @@ describe("fixture llm", () => {
     expect(result.inputTokens).toBeGreaterThan(0);
     expect(result.outputTokens).toBeGreaterThan(0);
     expect(result.rawText).toContain("[[PLATE_1]]");
+  });
+});
+
+const policyClauseText = [
+  "Atlântica Seguros",
+  "Número de apólice: AP-2024-88421",
+  "Cláusula 4.2",
+  "A franquia de 300 EUR aplica-se a cada sinistro de colisão.",
+  "Cláusula 5.1",
+  "A segurada deve comunicar o sinistro no prazo de oito dias.",
+].join("\n");
+
+const policyMetadata = {
+  documents: [
+    {
+      id: "doc-policy",
+      filename: "policy.pdf",
+      pages: [{ pageNumber: 1, text: policyClauseText }],
+    },
+  ],
+};
+
+describe("fixture policy clauses", () => {
+  it("maps printed clauses to exact quotes", () => {
+    const clauses = policyClausesSchema.parse(
+      generateFixturePolicyClauses(policyMetadata),
+    );
+
+    expect(clauses.clauses.map((clause) => clause.clauseRef)).toEqual([
+      "4.2",
+      "5.1",
+    ]);
+    expect(clauses.clauses[0].coverageTopic).toBe("FRANCHISE");
+    expect(clauses.clauses[0].quote).toBe(
+      "A franquia de 300 EUR aplica-se a cada sinistro de colisão.",
+    );
+    expect(clauses.clauses[1].coverageTopic).toBe("NOTIFICATION_DEADLINE");
+    expect(clauses.clauses[1].documentId).toBe("doc-policy");
+    expect(clauses.clauses[1].pageNumber).toBe(1);
+  });
+
+  it("dispatches by schema name", async () => {
+    const result = await Effect.runPromise(
+      FixtureLlm.generateObject({
+        schema: policyClausesSchema,
+        schemaName: "policy_clauses",
+        system: "Map clauses.",
+        prompt: "Policy pages follow.",
+        model: "primary",
+        metadata: policyMetadata,
+      }),
+    );
+
+    expect(result.object.clauses).toHaveLength(2);
+    expect(result.modelId).toBe("fixture/primary");
+    expect(result.costUsdMicros).toBe(0);
+  });
+
+  it("fails a policy page with no printed clauses", () => {
+    expect(() =>
+      policyClausesSchema.parse(
+        generateFixturePolicyClauses({
+          documents: [
+            {
+              id: "doc-policy",
+              filename: "policy.pdf",
+              pages: [{ pageNumber: 1, text: "Sem cláusulas numeradas." }],
+            },
+          ],
+        }),
+      ),
+    ).toThrow();
+  });
+
+  it("rejects an unknown schema name as a configuration failure", async () => {
+    const error = await Effect.runPromise(
+      Effect.flip(
+        FixtureLlm.generateObject({
+          schema: policyClausesSchema,
+          schemaName: "unknown_schema",
+          system: "Map clauses.",
+          prompt: "Policy pages follow.",
+          model: "primary",
+          metadata: policyMetadata,
+        }),
+      ),
+    );
+
+    expect(error).toBeInstanceOf(LlmConfigurationError);
   });
 });

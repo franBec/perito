@@ -1,8 +1,12 @@
 import type { LlmModelChoice } from "@/features/llm";
 
-import type { AgentStepStatus, LlmCallStatus } from "../domain/agent-trace";
+import type {
+  AgentRunKind,
+  AgentStepStatus,
+  LlmCallStatus,
+} from "../domain/agent-trace";
 
-export type ClaimFactsCallRecord = {
+export type AgentLlmCallRecord = {
   id: string;
   attempt: number;
   model: string;
@@ -26,8 +30,9 @@ export type ClaimFactsCallRecord = {
   createdAt: Date;
 };
 
-export type ClaimFactsRunRecord = {
+export type AgentRunRecord = {
   id: string;
+  kind: AgentRunKind;
   status: "COMPLETED" | "ESCALATED" | "FAILED";
   model: string;
   promptVersion: string;
@@ -40,7 +45,7 @@ export type ClaimFactsRunRecord = {
   error: string | null;
 };
 
-export type ClaimFactsStepRecord = {
+export type AgentStepRecord = {
   id: string;
   name: string;
   status: AgentStepStatus;
@@ -50,3 +55,24 @@ export type ClaimFactsStepRecord = {
   latencyMs: number;
   createdAt: Date;
 };
+
+export function aggregateCallTotals(calls: AgentLlmCallRecord[]): {
+  inputTokens: number;
+  outputTokens: number;
+  costUsdMicros: number | null;
+  latencyMs: number;
+} {
+  const knownCosts = calls
+    .map((call) => call.costUsdMicros)
+    .filter((cost): cost is number => cost !== null);
+
+  return {
+    inputTokens: calls.reduce((total, call) => total + call.inputTokens, 0),
+    outputTokens: calls.reduce((total, call) => total + call.outputTokens, 0),
+    costUsdMicros:
+      knownCosts.length === 0
+        ? null
+        : knownCosts.reduce((total, cost) => total + cost, 0),
+    latencyMs: calls.reduce((total, call) => total + call.latencyMs, 0),
+  };
+}

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import {
@@ -14,15 +14,19 @@ import {
   jobs,
   llmCalls,
   policies,
+  policyClauses,
 } from "@/db/schema";
 import { Db } from "@/effect/services/db";
 import type {
   ClaimDetail,
   ClaimFactView,
+  ClaimPolicyClausesView,
+  ClaimPolicyMatchView,
   ClaimRunView,
   ClaimSummary,
   DocumentPageView,
   DocumentTextView,
+  PolicyClauseView,
 } from "../../application/dto";
 import {
   ClaimsRepository,
@@ -36,10 +40,63 @@ import {
   claimFactNeedsReview,
   isRequiredClaimFactField,
 } from "../../domain/claim-facts";
+import type { AgentRunKind } from "../../domain/agent-trace";
+import {
+  COVERAGE_TOPICS,
+  derivePolicyClausesStatus,
+  type CoverageTopic,
+} from "../../domain/policy-clauses";
+import {
+  POLICY_MATCH_DETAILS,
+  POLICY_MATCH_METHODS,
+  type PolicyMatchDetail,
+  type PolicyMatchMethod,
+} from "../../domain/policy-match";
 import { ConflictError, DatabaseError } from "@/lib/errors";
 
 function toLlmCallStatus(status: string): "COMPLETED" | "FAILED" {
   return status === "COMPLETED" ? "COMPLETED" : "FAILED";
+}
+
+function toPolicyMatchMethod(value: string | null): PolicyMatchMethod | null {
+  if (value === null) {
+    return null;
+  }
+
+  return (POLICY_MATCH_METHODS as readonly string[]).includes(value)
+    ? (value as PolicyMatchMethod)
+    : null;
+}
+
+function toPolicyMatchDetail(value: unknown): PolicyMatchDetail | null {
+  return typeof value === "string" &&
+    (POLICY_MATCH_DETAILS as readonly string[]).includes(value)
+    ? (value as PolicyMatchDetail)
+    : null;
+}
+
+function toCoverageTopic(value: string): CoverageTopic {
+  return (COVERAGE_TOPICS as readonly string[]).includes(value)
+    ? (value as CoverageTopic)
+    : "OTHER";
+}
+
+function toAgentRunKind(value: string): AgentRunKind {
+  return value === "POLICY_CLAUSES" ? "POLICY_CLAUSES" : "CLAIM_FACTS";
+}
+
+function toClausesSkipReason(
+  value: unknown,
+): "NO_POLICY_DOCUMENT" | "NO_POLICY_TEXT" | null {
+  if (value === "NO_POLICY_DOCUMENT" || value === "NO_POLICY_TEXT") {
+    return value;
+  }
+
+  return null;
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
 }
 
 export const ClaimsRepositoryLive = Layer.effect(
@@ -56,6 +113,8 @@ export const ClaimsRepositoryLive = Layer.effect(
                 id: claims.id,
                 state: claims.state,
                 summary: claims.summary,
+                policyId: claims.policyId,
+                policyMatchMethod: claims.policyMatchMethod,
                 clientName: clients.name,
                 clientEmail: clients.email,
                 clientPhone: clients.phone,
@@ -63,6 +122,8 @@ export const ClaimsRepositoryLive = Layer.effect(
                 policyNumber: policies.policyNumber,
                 plate: policies.plate,
                 franquiaCents: policies.franquiaCents,
+                startsOn: policies.startsOn,
+                endsOn: policies.endsOn,
               })
               .from(claims)
               .leftJoin(clients, eq(claims.clientId, clients.id))
@@ -85,16 +146,23 @@ export const ClaimsRepositoryLive = Layer.effect(
                   }
                 : null;
 
+            const matchedBy = toPolicyMatchMethod(row.policyMatchMethod);
+
             const policy =
               row.insurer !== null &&
               row.policyNumber !== null &&
               row.plate !== null &&
-              row.franquiaCents !== null
+              row.franquiaCents !== null &&
+              row.startsOn !== null &&
+              row.endsOn !== null
                 ? {
                     insurer: row.insurer,
                     policyNumber: row.policyNumber,
                     plate: row.plate,
                     franquiaCents: row.franquiaCents,
+                    startsOn: row.startsOn,
+                    endsOn: row.endsOn,
+                    matchedBy,
                   }
                 : null;
 
@@ -132,27 +200,27 @@ export const ClaimsRepositoryLive = Layer.effect(
               .where(eq(extractions.claimId, id));
 
             const factByField = new Map(
-              factRows.map((row) => [row.field, row]),
+              factRows.map((factRow) => [factRow.field, factRow]),
             );
 
             const facts: ClaimFactView[] =
               factRows.length === 0
                 ? []
                 : CLAIM_FACT_FIELDS.map((field) => {
-                    const row = factByField.get(field);
-                    const value = row?.value ?? null;
-                    const confidence = row?.confidence ?? 0;
+                    const factRow = factByField.get(field);
+                    const value = factRow?.value ?? null;
+                    const confidence = factRow?.confidence ?? 0;
                     const citation =
-                      row !== undefined &&
-                      row.documentId !== null &&
-                      row.pageNumber !== null &&
-                      row.quote !== null &&
-                      row.filename !== null
+                      factRow !== undefined &&
+                      factRow.documentId !== null &&
+                      factRow.pageNumber !== null &&
+                      factRow.quote !== null &&
+                      factRow.filename !== null
                         ? {
-                            documentId: row.documentId,
-                            documentFilename: row.filename,
-                            pageNumber: row.pageNumber,
-                            quote: row.quote,
+                            documentId: factRow.documentId,
+                            documentFilename: factRow.filename,
+                            pageNumber: factRow.pageNumber,
+                            quote: factRow.quote,
                           }
                         : null;
 
@@ -172,61 +240,195 @@ export const ClaimsRepositoryLive = Layer.effect(
                     };
                   });
 
-            const [runRow] = await db
+            const runRows = await db
               .select()
               .from(agentRuns)
               .where(eq(agentRuns.claimId, id))
-              .orderBy(desc(agentRuns.startedAt), desc(agentRuns.id))
-              .limit(1);
+              .orderBy(desc(agentRuns.startedAt), desc(agentRuns.id));
 
-            let latestRun: ClaimRunView | null = null;
+            const runIds = runRows.map((runRow) => runRow.id);
+            const callRows =
+              runIds.length === 0
+                ? []
+                : await db
+                    .select({
+                      id: llmCalls.id,
+                      runId: llmCalls.runId,
+                      attempt: llmCalls.attempt,
+                      model: llmCalls.model,
+                      status: llmCalls.status,
+                      inputTokens: llmCalls.inputTokens,
+                      outputTokens: llmCalls.outputTokens,
+                      costUsdMicros: llmCalls.costUsdMicros,
+                      latencyMs: llmCalls.latencyMs,
+                      error: llmCalls.error,
+                    })
+                    .from(llmCalls)
+                    .where(inArray(llmCalls.runId, runIds))
+                    .orderBy(
+                      asc(llmCalls.attempt),
+                      asc(llmCalls.createdAt),
+                      asc(llmCalls.id),
+                    );
 
-            if (runRow) {
-              const callRows = await db
-                .select({
-                  id: llmCalls.id,
-                  attempt: llmCalls.attempt,
-                  model: llmCalls.model,
-                  status: llmCalls.status,
-                  inputTokens: llmCalls.inputTokens,
-                  outputTokens: llmCalls.outputTokens,
-                  costUsdMicros: llmCalls.costUsdMicros,
-                  latencyMs: llmCalls.latencyMs,
-                  error: llmCalls.error,
-                })
-                .from(llmCalls)
-                .where(eq(llmCalls.runId, runRow.id))
-                .orderBy(
-                  asc(llmCalls.attempt),
-                  asc(llmCalls.createdAt),
-                  asc(llmCalls.id),
-                );
+            const callsByRun = new Map<
+              string,
+              ClaimRunView["calls"]
+            >();
 
-              latestRun = {
-                id: runRow.id,
-                status: runRow.status,
-                model: runRow.model,
-                promptVersion: runRow.promptVersion,
-                startedAt: runRow.startedAt,
-                finishedAt: runRow.finishedAt,
-                inputTokens: runRow.inputTokens,
-                outputTokens: runRow.outputTokens,
-                costUsdMicros: runRow.costUsdMicros,
-                latencyMs: runRow.latencyMs,
-                error: runRow.error,
-                calls: callRows.map((call) => ({
-                  id: call.id,
-                  attempt: call.attempt,
-                  model: call.model,
-                  status: toLlmCallStatus(call.status),
-                  inputTokens: call.inputTokens,
-                  outputTokens: call.outputTokens,
-                  costUsdMicros: call.costUsdMicros,
-                  latencyMs: call.latencyMs,
-                  error: call.error,
-                })),
-              };
+            for (const call of callRows) {
+              const runCalls = callsByRun.get(call.runId) ?? [];
+
+              runCalls.push({
+                id: call.id,
+                attempt: call.attempt,
+                model: call.model,
+                status: toLlmCallStatus(call.status),
+                inputTokens: call.inputTokens,
+                outputTokens: call.outputTokens,
+                costUsdMicros: call.costUsdMicros,
+                latencyMs: call.latencyMs,
+                error: call.error,
+              });
+              callsByRun.set(call.runId, runCalls);
             }
+
+            const runs: ClaimRunView[] = runRows.map((runRow) => ({
+              id: runRow.id,
+              kind: toAgentRunKind(runRow.kind),
+              status: runRow.status,
+              model: runRow.model,
+              promptVersion: runRow.promptVersion,
+              startedAt: runRow.startedAt,
+              finishedAt: runRow.finishedAt,
+              inputTokens: runRow.inputTokens,
+              outputTokens: runRow.outputTokens,
+              costUsdMicros: runRow.costUsdMicros,
+              latencyMs: runRow.latencyMs,
+              error: runRow.error,
+              calls: callsByRun.get(runRow.id) ?? [],
+            }));
+
+            const clauseRows =
+              row.policyId === null
+                ? []
+                : await db
+                    .select({
+                      id: policyClauses.id,
+                      clauseRef: policyClauses.clauseRef,
+                      title: policyClauses.title,
+                      coverageTopic: policyClauses.coverageTopic,
+                      pageNumber: policyClauses.pageNumber,
+                      quote: policyClauses.quote,
+                      documentId: policyClauses.documentId,
+                      documentFilename: documents.filename,
+                    })
+                    .from(policyClauses)
+                    .innerJoin(
+                      documents,
+                      eq(policyClauses.documentId, documents.id),
+                    )
+                    .where(eq(policyClauses.claimId, id));
+
+            const clauseItems: PolicyClauseView[] = clauseRows
+              .map((clause) => ({
+                id: clause.id,
+                clauseRef: clause.clauseRef,
+                title: clause.title,
+                coverageTopic: toCoverageTopic(clause.coverageTopic),
+                pageNumber: clause.pageNumber,
+                quote: clause.quote,
+                documentId: clause.documentId,
+                documentFilename: clause.documentFilename,
+              }))
+              .sort(
+                (left, right) =>
+                  left.pageNumber - right.pageNumber ||
+                  left.clauseRef.localeCompare(right.clauseRef, undefined, {
+                    numeric: true,
+                  }),
+              );
+
+            const policyEventRows = await db
+              .select({
+                type: caseEvents.type,
+                payload: caseEvents.payload,
+              })
+              .from(caseEvents)
+              .where(
+                and(
+                  eq(caseEvents.claimId, id),
+                  inArray(caseEvents.type, [
+                    "POLICY_MATCHED",
+                    "POLICY_UNMATCHED",
+                    "POLICY_CLAUSES_SKIPPED",
+                  ]),
+                ),
+              )
+              .orderBy(desc(caseEvents.createdAt), desc(caseEvents.id));
+
+            const latestEvent = (type: string) =>
+              policyEventRows.find((event) => event.type === type);
+
+            const unmatchedEvent = latestEvent("POLICY_UNMATCHED");
+            const policyMatch: ClaimPolicyMatchView =
+              policy !== null
+                ? {
+                    status: "MATCHED",
+                    matchedBy,
+                    reason: null,
+                    detail: null,
+                    policyNumber: policy.policyNumber,
+                  }
+                : unmatchedEvent
+                  ? {
+                      status: "UNMATCHED",
+                      matchedBy: null,
+                      reason: stringOrNull(unmatchedEvent.payload.reason),
+                      detail: toPolicyMatchDetail(unmatchedEvent.payload.detail),
+                      policyNumber: stringOrNull(
+                        unmatchedEvent.payload.policyNumber,
+                      ),
+                    }
+                  : {
+                      status: "PENDING",
+                      matchedBy: null,
+                      reason: null,
+                      detail: null,
+                      policyNumber: null,
+                    };
+
+            const latestClauseRun =
+              runs.find((run) => run.kind === "POLICY_CLAUSES") ?? null;
+            const skipEvent = latestEvent("POLICY_CLAUSES_SKIPPED");
+            const clauseStatus = derivePolicyClausesStatus({
+              hasPolicy: policy !== null,
+              clauseCount: clauseItems.length,
+              latestRunStatus:
+                latestClauseRun === null ||
+                latestClauseRun.status === "RUNNING"
+                  ? null
+                  : latestClauseRun.status,
+            });
+
+            const clausesView: ClaimPolicyClausesView = {
+              status: clauseStatus,
+              hasPolicyDocument: documentRows.some(
+                (document) =>
+                  document.kind === "POLICY" &&
+                  document.mime === "application/pdf",
+              ),
+              skippedReason:
+                skipEvent === undefined
+                  ? null
+                  : toClausesSkipReason(skipEvent.payload.reason),
+              error:
+                clauseStatus === "FAILED"
+                  ? (latestClauseRun?.error ??
+                    "Unknown clause extraction error.")
+                  : null,
+              items: clauseItems,
+            };
 
             return {
               id: row.id,
@@ -235,9 +437,11 @@ export const ClaimsRepositoryLive = Layer.effect(
               summary: row.summary,
               client,
               policy,
+              policyMatch,
+              policyClauses: clausesView,
               documents: documentRows,
               facts,
-              latestRun,
+              runs,
             };
           },
           catch: (cause) => new DatabaseError({ cause }),

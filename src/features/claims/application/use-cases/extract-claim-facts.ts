@@ -20,7 +20,10 @@ import {
   buildClaimFactsPrompt,
   CLAIM_FACTS_PROMPT_VERSION,
 } from "../claim-facts-prompt";
-import type { ClaimFactsCallRecord } from "../claim-facts-trace";
+import {
+  aggregateCallTotals,
+  type AgentLlmCallRecord,
+} from "../agent-trace-records";
 import { ClaimFactsRepository } from "../ports/claim-facts-repository";
 
 const STEP_NAME = "extract-claim-facts";
@@ -37,27 +40,6 @@ export type ClaimFactsResult =
       reasons: string[];
     }
   | { status: "SKIPPED"; reason: "ALREADY_EXTRACTED" };
-
-function aggregateCalls(calls: ClaimFactsCallRecord[]): {
-  inputTokens: number;
-  outputTokens: number;
-  costUsdMicros: number | null;
-  latencyMs: number;
-} {
-  const knownCosts = calls
-    .map((call) => call.costUsdMicros)
-    .filter((cost): cost is number => cost !== null);
-
-  return {
-    inputTokens: calls.reduce((total, call) => total + call.inputTokens, 0),
-    outputTokens: calls.reduce((total, call) => total + call.outputTokens, 0),
-    costUsdMicros:
-      knownCosts.length === 0
-        ? null
-        : knownCosts.reduce((total, cost) => total + cost, 0),
-    latencyMs: calls.reduce((total, call) => total + call.latencyMs, 0),
-  };
-}
 
 export function extractClaimFacts(input: {
   claimId: string;
@@ -101,11 +83,11 @@ export function extractClaimFacts(input: {
     const saveFailure = (args: {
       reason: ClaimFactsExtractionError["reason"];
       message: string;
-      calls: ClaimFactsCallRecord[];
+      calls: AgentLlmCallRecord[];
     }): Effect.Effect<never, AppError, never> =>
       Effect.gen(function* () {
         const finishedAt = input.now();
-        const totals = aggregateCalls(args.calls);
+        const totals = aggregateCallTotals(args.calls);
         const model = args.calls.at(-1)?.model ?? "none";
 
         yield* repository.saveExtraction({
@@ -114,6 +96,7 @@ export function extractClaimFacts(input: {
           now: finishedAt,
           run: {
             id: runId,
+            kind: "CLAIM_FACTS",
             status: "FAILED",
             model,
             promptVersion,
@@ -154,6 +137,7 @@ export function extractClaimFacts(input: {
             },
             createdAt: finishedAt,
           },
+          followUpJobs: [],
         });
 
         return yield* Effect.fail(
@@ -206,7 +190,7 @@ export function extractClaimFacts(input: {
     }
 
     const finishedAt = input.now();
-    const totals = aggregateCalls(attempt.calls);
+    const totals = aggregateCallTotals(attempt.calls);
     const model = attempt.generation.modelId;
     const needs = claimFactsNeedsHuman(attempt.facts);
     const targetState = needs.needsHuman ? "NEEDS_HUMAN" : "TRIAGED";
@@ -222,6 +206,7 @@ export function extractClaimFacts(input: {
       now: finishedAt,
       run: {
         id: runId,
+        kind: "CLAIM_FACTS",
         status: runStatus,
         model,
         promptVersion,
@@ -273,6 +258,16 @@ export function extractClaimFacts(input: {
         },
         createdAt: finishedAt,
       },
+      followUpJobs: needs.needsHuman
+        ? []
+        : [
+            {
+              id: randomUUID(),
+              step: "match-policy",
+              payload: { claimId: input.claimId },
+              idempotencyKey: `match-policy:${input.claimId}`,
+            },
+          ],
     });
 
     if (needs.needsHuman) {
