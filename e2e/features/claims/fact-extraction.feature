@@ -8,8 +8,8 @@ Feature: Claim fact extraction
     When I open the new claim page
     And I load the demo packet
     Then I land on a claim detail page
-    And I eventually see "Extracted facts"
-    And I see "Policy number"
+    And I see "Extracted facts"
+    And I eventually see "Policy number"
     And I see "AP-2024-88421"
     And I see "Marta Silva"
     And I see "AA-12-BB"
