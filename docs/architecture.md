@@ -261,8 +261,8 @@ last PDF becomes READY
 - `agent_runs`, `agent_steps` and `llm_calls` store the trace. One `llm_calls` row
   exists per actual call, including failures, repairs and fallback. Prompt
   version is `claim-facts/v1`. The trace UI shows metadata and call rows, not
-  request/response text. The trace card is collapsed to a summary line by
-  default and opens for failed or escalated runs.
+  request/response text. The trace card shows a run metric strip (tokens, cost,
+  latency, calls) and a call table; it opens for failed or escalated runs.
 - The claim page renders facts in a flat, sortable table. It is a route-local
   client component inside a server page. Citation links open the document route
   at the cited page; the quote stays in the table.

@@ -21,6 +21,7 @@ import {
 import { runQuery } from "@/lib/query";
 
 import { ClaimFactsTable } from "./claim-facts-table";
+import { TraceCard } from "./trace-card";
 
 const euro = new Intl.NumberFormat("en-GB", {
   style: "currency",
@@ -30,15 +31,6 @@ const euro = new Intl.NumberFormat("en-GB", {
 const sizeFormat = new Intl.NumberFormat("en-GB", {
   maximumFractionDigits: 1,
 });
-
-const usdFormat = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 6,
-  maximumFractionDigits: 6,
-});
-
-const integerFormat = new Intl.NumberFormat("en-GB");
 
 function formatFranquia(cents: number): string {
   return euro.format(cents / 100);
@@ -54,14 +46,6 @@ function formatBytes(bytes: number): string {
   }
 
   return `${sizeFormat.format(bytes / (1024 * 1024))} MB`;
-}
-
-function formatUsdMicros(micros: number | null): string {
-  return micros === null ? "—" : usdFormat.format(micros / 1_000_000);
-}
-
-function formatLatency(ms: number): string {
-  return `${integerFormat.format(ms)} ms`;
 }
 
 function documentsPresentLabel(documents: ClaimDocument[]): string {
@@ -82,20 +66,6 @@ function documentsPresentLabel(documents: ClaimDocument[]): string {
         : `${count} × ${documentKindLabel(kind)}`,
     )
     .join(", ");
-}
-
-function runStatusVariant(
-  status: ClaimRunView["status"],
-): "secondary" | "destructive" | "outline" {
-  if (status === "FAILED") {
-    return "destructive";
-  }
-
-  if (status === "COMPLETED") {
-    return "secondary";
-  }
-
-  return "outline";
 }
 
 function documentStatusVariant(
@@ -207,118 +177,6 @@ function ExtractedFacts({
               Documents present: {documentsPresentLabel(documents)}
             </p>
           </>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function TraceCard({ run }: { run: ClaimRunView | null }) {
-  return (
-    <Card data-testid="claim-trace">
-      <CardHeader>
-        <CardTitle>Trace</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {run === null ? (
-          <p className="text-sm text-muted-foreground">
-            No model calls yet. The worker writes a trace after the PDF pages
-            are ready.
-          </p>
-        ) : (
-          <details className="group" open={run.status !== "COMPLETED"}>
-            <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              <Badge variant={runStatusVariant(run.status)}>
-                {run.status}
-              </Badge>
-              <span className="truncate font-mono text-xs text-muted-foreground">
-                {run.model}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {integerFormat.format(run.inputTokens + run.outputTokens)}{" "}
-                tokens
-              </span>
-              <span className="font-mono text-xs text-muted-foreground">
-                {formatUsdMicros(run.costUsdMicros)}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {formatLatency(run.latencyMs)}
-              </span>
-              <span className="ml-auto text-xs text-muted-foreground group-open:hidden">
-                Show
-              </span>
-              <span className="ml-auto hidden text-xs text-muted-foreground group-open:inline">
-                Hide
-              </span>
-            </summary>
-            <div className="mt-3 space-y-3">
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-muted-foreground">
-                <span>
-                  Prompt{" "}
-                  <span className="font-mono text-foreground">
-                    {run.promptVersion}
-                  </span>
-                </span>
-                <span>
-                  Tokens{" "}
-                  <span className="text-foreground">
-                    {integerFormat.format(run.inputTokens)} in ·{" "}
-                    {integerFormat.format(run.outputTokens)} out
-                  </span>
-                </span>
-              </div>
-              {run.error ? (
-                <p className="text-sm text-destructive">{run.error}</p>
-              ) : null}
-              <div className="space-y-2 border-t pt-3">
-                {run.calls.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No model calls recorded.
-                  </p>
-                ) : (
-                  run.calls.map((call) => (
-                    <details
-                      key={call.id}
-                      className="rounded-md border px-3 py-2"
-                    >
-                      <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
-                        <span className="font-medium">
-                          Attempt {call.attempt}
-                        </span>
-                        <span className="truncate font-mono text-xs text-muted-foreground">
-                          {call.model}
-                        </span>
-                        <Badge
-                          variant={
-                            call.status === "FAILED"
-                              ? "destructive"
-                              : "secondary"
-                          }
-                        >
-                          {call.status}
-                        </Badge>
-                        <span className="ml-auto text-xs text-muted-foreground">
-                          {integerFormat.format(call.inputTokens)} in ·{" "}
-                          {integerFormat.format(call.outputTokens)} out ·{" "}
-                          {formatUsdMicros(call.costUsdMicros)} ·{" "}
-                          {formatLatency(call.latencyMs)}
-                        </span>
-                      </summary>
-                      {call.error ? (
-                        <p className="mt-2 text-xs text-destructive">
-                          {call.error}
-                        </p>
-                      ) : (
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          No error.
-                        </p>
-                      )}
-                    </details>
-                  ))
-                )}
-              </div>
-            </div>
-          </details>
         )}
       </CardContent>
     </Card>

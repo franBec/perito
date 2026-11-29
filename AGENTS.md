@@ -182,6 +182,7 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - High confidence moves `RECEIVED -> TRIAGED`. Missing required fields or low confidence move `RECEIVED -> NEEDS_HUMAN`. Facts, trace, state and case events commit in one transaction. Do not call `transitionClaim` from this path.
 - `extractions` stores all nine fields, including nulls, and replaces the claim's facts on each successful run. Booleans are `true`/`false` text. `documentsPresent` is derived in the UI, never persisted as a fact.
 - `agent_runs`, `agent_steps`, `llm_calls`: one call row per actual model call, including failures and repairs. Run statuses: `RUNNING`, `COMPLETED`, `ESCALATED`, `FAILED`. The run row is written in the final transaction with its terminal status; no pre-call `RUNNING` row.
+- The trace card is a route-local client island: header with status/model/prompt, a 4-cell metric strip (tokens, cost, latency, calls) and a call table. It opens on `FAILED`/`ESCALATED` or click.
 - The claim detail page shows a compact, sortable facts table. Citation chips open the document route at the cited page; the quote stays in the facts table. The page remains a server component with route-local client islands.
 - The document route is server-rendered. It loads document metadata, the page index and only the selected page text. Long pages scroll inside a fixed-height pane; long documents use the page index instead of a full text dump.
 - The claim detail read path no longer loads `document_pages` text or 400-character previews.
