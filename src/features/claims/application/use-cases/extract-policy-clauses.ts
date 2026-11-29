@@ -39,15 +39,15 @@ export type ExtractPolicyClausesResult =
     }
   | { status: "FAILED"; reason: string; message: string };
 
-export function extractPolicyClauses(input: {
-  claimId: string;
-  now: () => Date;
-}): Effect.Effect<
-  ExtractPolicyClausesResult,
-  AppError,
-  PolicyClausesRepository | Llm
-> {
-  return Effect.gen(function* () {
+export const extractPolicyClauses = Effect.fn("extractPolicyClauses")(
+  function* (input: {
+    claimId: string;
+    now: () => Date;
+  }): Effect.fn.Return<
+    ExtractPolicyClausesResult,
+    AppError,
+    PolicyClausesRepository | Llm
+  > {
     const repository = yield* PolicyClausesRepository;
     const llm = yield* Llm;
 
@@ -272,5 +272,5 @@ export function extractPolicyClauses(input: {
       status: "COMPLETED",
       clauseCount: saved.clauseCount,
     } as const;
-  });
-}
+  },
+);

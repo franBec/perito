@@ -5,12 +5,12 @@ import type { AppError } from "@/lib/errors";
 import type { ClaimDetail } from "../dto";
 import { ClaimsRepository } from "../ports/claims-repository";
 
-export function getClaimDetail(
-  id: string,
-): Effect.Effect<ClaimDetail | null, AppError, ClaimsRepository> {
-  return Effect.gen(function* () {
+export const getClaimDetail = Effect.fn("getClaimDetail")(
+  function* (
+    id: string,
+  ): Effect.fn.Return<ClaimDetail | null, AppError, ClaimsRepository> {
     const repository = yield* ClaimsRepository;
 
     return yield* repository.findDetailById(id);
-  });
-}
+  },
+);

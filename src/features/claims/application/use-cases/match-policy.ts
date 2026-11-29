@@ -25,11 +25,15 @@ export type MatchPolicyResult =
     }
   | { status: "SKIPPED"; reason: "NOT_TRIAGED" };
 
-export function matchPolicy(input: {
-  claimId: string;
-  now: () => Date;
-}): Effect.Effect<MatchPolicyResult, AppError, PolicyMatchRepository> {
-  return Effect.gen(function* () {
+export const matchPolicy = Effect.fn("matchPolicy")(
+  function* (input: {
+    claimId: string;
+    now: () => Date;
+  }): Effect.fn.Return<
+    MatchPolicyResult,
+    AppError,
+    PolicyMatchRepository
+  > {
     const repository = yield* PolicyMatchRepository;
 
     const loaded = yield* repository.loadForMatch(input.claimId);
@@ -123,5 +127,5 @@ export function matchPolicy(input: {
       detail: match.detail,
       state: "NEEDS_HUMAN",
     } as const;
-  });
-}
+  },
+);

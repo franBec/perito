@@ -21,15 +21,19 @@ export type JobRunResult =
       error?: string;
     };
 
-export function processNextJob<R = never>(input: {
-  workerId: string;
-  handlers: JobHandlers<R>;
-  now: Date;
-  leaseMs: number;
-  backoffBaseMs: number;
-  backoffMaxMs: number;
-}): Effect.Effect<JobRunResult, AppError, JobsRepository | R> {
-  return Effect.gen(function* () {
+export const processNextJob = Effect.fn("processNextJob")(
+  function* <R = never>(input: {
+    workerId: string;
+    handlers: JobHandlers<R>;
+    now: Date;
+    leaseMs: number;
+    backoffBaseMs: number;
+    backoffMaxMs: number;
+  }): Effect.fn.Return<
+    JobRunResult,
+    AppError,
+    JobsRepository | R
+  > {
     const repository = yield* JobsRepository;
     const job = yield* repository.claimNext({
       workerId: input.workerId,
@@ -107,5 +111,5 @@ export function processNextJob<R = never>(input: {
     });
 
     return { processed: true, job, outcome: "DEAD", error } as const;
-  });
-}
+  },
+);
