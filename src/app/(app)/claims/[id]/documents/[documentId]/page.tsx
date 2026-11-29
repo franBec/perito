@@ -105,12 +105,12 @@ export default async function DocumentTextPage({
     <div className="space-y-6 px-4 lg:px-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <Link
+          <a
             href={`/claims/${id}#documents`}
             className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
           >
             ← Back to claim
-          </Link>
+          </a>
           <h2 className="mt-2 truncate font-heading text-2xl font-medium tracking-tight">
             {document.filename}
           </h2>
