@@ -2,12 +2,16 @@ import { Effect } from "effect";
 import { z } from "zod";
 
 import type { AppServices } from "@/effect/runtime";
-import { extractDocumentPages } from "@/features/claims";
+import { extractClaimFacts, extractDocumentPages } from "@/features/claims";
 import type { JobHandlers } from "@/features/jobs";
 import { InternalError, UpstreamError } from "@/lib/errors";
 
 const extractionPayloadSchema = z.object({
   documentId: z.string().min(1),
+});
+
+const claimFactsPayloadSchema = z.object({
+  claimId: z.string().min(1),
 });
 
 export const workerHandlers: JobHandlers<AppServices> = {
@@ -43,6 +47,21 @@ export const workerHandlers: JobHandlers<AppServices> = {
     return extractDocumentPages({
       documentId: parsed.data.documentId,
       now: new Date(),
+    }).pipe(Effect.asVoid);
+  },
+
+  "extract-claim-facts": (job) => {
+    const parsed = claimFactsPayloadSchema.safeParse(job.payload);
+
+    if (!parsed.success) {
+      return Effect.fail(
+        new InternalError({ message: "Invalid claim facts job payload" }),
+      );
+    }
+
+    return extractClaimFacts({
+      claimId: parsed.data.claimId,
+      now: () => new Date(),
     }).pipe(Effect.asVoid);
   },
 };

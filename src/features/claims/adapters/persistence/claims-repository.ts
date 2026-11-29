@@ -1,30 +1,46 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import {
+  agentRuns,
   caseEvents,
   claims,
   clients,
   documentPages,
   documents,
+  extractions,
   jobs,
+  llmCalls,
   policies,
 } from "@/db/schema";
 import { Db } from "@/effect/services/db";
 import type {
   ClaimDetail,
-  ClaimDocumentPage,
+  ClaimFactView,
+  ClaimRunView,
   ClaimSummary,
+  DocumentPageView,
+  DocumentTextView,
 } from "../../application/dto";
 import {
   ClaimsRepository,
   type ClaimsRepositoryShape,
 } from "../../application/ports/claims-repository";
 import { claimStateLabel, type ClaimState } from "../../domain/claim";
-import { documentPagePreview } from "../../domain/extraction";
+import {
+  CLAIM_FACT_FIELDS,
+  claimFactDisplayValue,
+  claimFactFieldLabel,
+  claimFactNeedsReview,
+  isRequiredClaimFactField,
+} from "../../domain/claim-facts";
 import { ConflictError, DatabaseError } from "@/lib/errors";
+
+function toLlmCallStatus(status: string): "COMPLETED" | "FAILED" {
+  return status === "COMPLETED" ? "COMPLETED" : "FAILED";
+}
 
 export const ClaimsRepositoryLive = Layer.effect(
   ClaimsRepository,
@@ -98,35 +114,118 @@ export const ClaimsRepositoryLive = Layer.effect(
               .where(eq(documents.claimId, id))
               .orderBy(asc(documents.createdAt), asc(documents.id));
 
-            const documentIds = documentRows.map((document) => document.id);
-            const pageRows =
-              documentIds.length === 0
+            const factRows = await db
+              .select({
+                field: extractions.field,
+                value: extractions.value,
+                confidence: extractions.confidence,
+                documentId: extractions.documentId,
+                pageNumber: extractions.pageNumber,
+                quote: extractions.quote,
+                filename: documents.filename,
+              })
+              .from(extractions)
+              .leftJoin(
+                documents,
+                eq(extractions.documentId, documents.id),
+              )
+              .where(eq(extractions.claimId, id));
+
+            const factByField = new Map(
+              factRows.map((row) => [row.field, row]),
+            );
+
+            const facts: ClaimFactView[] =
+              factRows.length === 0
                 ? []
-                : await db
-                    .select({
-                      documentId: documentPages.documentId,
-                      pageNumber: documentPages.pageNumber,
-                      charCount: documentPages.charCount,
-                      text: documentPages.text,
-                    })
-                    .from(documentPages)
-                    .where(inArray(documentPages.documentId, documentIds))
-                    .orderBy(
-                      asc(documentPages.documentId),
-                      asc(documentPages.pageNumber),
-                    );
+                : CLAIM_FACT_FIELDS.map((field) => {
+                    const row = factByField.get(field);
+                    const value = row?.value ?? null;
+                    const confidence = row?.confidence ?? 0;
+                    const citation =
+                      row !== undefined &&
+                      row.documentId !== null &&
+                      row.pageNumber !== null &&
+                      row.quote !== null &&
+                      row.filename !== null
+                        ? {
+                            documentId: row.documentId,
+                            documentFilename: row.filename,
+                            pageNumber: row.pageNumber,
+                            quote: row.quote,
+                          }
+                        : null;
 
-            const pagesByDocument = new Map<string, ClaimDocumentPage[]>();
+                    return {
+                      field,
+                      label: claimFactFieldLabel(field),
+                      value: claimFactDisplayValue(field, value),
+                      confidence,
+                      required: isRequiredClaimFactField(field),
+                      citation,
+                      needsReview: claimFactNeedsReview(
+                        field,
+                        value,
+                        confidence,
+                        citation !== null,
+                      ),
+                    };
+                  });
 
-            for (const page of pageRows) {
-              const pages = pagesByDocument.get(page.documentId) ?? [];
+            const [runRow] = await db
+              .select()
+              .from(agentRuns)
+              .where(eq(agentRuns.claimId, id))
+              .orderBy(desc(agentRuns.startedAt), desc(agentRuns.id))
+              .limit(1);
 
-              pages.push({
-                pageNumber: page.pageNumber,
-                charCount: page.charCount,
-                preview: documentPagePreview(page.text),
-              });
-              pagesByDocument.set(page.documentId, pages);
+            let latestRun: ClaimRunView | null = null;
+
+            if (runRow) {
+              const callRows = await db
+                .select({
+                  id: llmCalls.id,
+                  attempt: llmCalls.attempt,
+                  model: llmCalls.model,
+                  status: llmCalls.status,
+                  inputTokens: llmCalls.inputTokens,
+                  outputTokens: llmCalls.outputTokens,
+                  costUsdMicros: llmCalls.costUsdMicros,
+                  latencyMs: llmCalls.latencyMs,
+                  error: llmCalls.error,
+                })
+                .from(llmCalls)
+                .where(eq(llmCalls.runId, runRow.id))
+                .orderBy(
+                  asc(llmCalls.attempt),
+                  asc(llmCalls.createdAt),
+                  asc(llmCalls.id),
+                );
+
+              latestRun = {
+                id: runRow.id,
+                status: runRow.status,
+                model: runRow.model,
+                promptVersion: runRow.promptVersion,
+                startedAt: runRow.startedAt,
+                finishedAt: runRow.finishedAt,
+                inputTokens: runRow.inputTokens,
+                outputTokens: runRow.outputTokens,
+                costUsdMicros: runRow.costUsdMicros,
+                latencyMs: runRow.latencyMs,
+                error: runRow.error,
+                calls: callRows.map((call) => ({
+                  id: call.id,
+                  attempt: call.attempt,
+                  model: call.model,
+                  status: toLlmCallStatus(call.status),
+                  inputTokens: call.inputTokens,
+                  outputTokens: call.outputTokens,
+                  costUsdMicros: call.costUsdMicros,
+                  latencyMs: call.latencyMs,
+                  error: call.error,
+                })),
+              };
             }
 
             return {
@@ -136,10 +235,9 @@ export const ClaimsRepositoryLive = Layer.effect(
               summary: row.summary,
               client,
               policy,
-              documents: documentRows.map((document) => ({
-                ...document,
-                pages: pagesByDocument.get(document.id) ?? [],
-              })),
+              documents: documentRows,
+              facts,
+              latestRun,
             };
           },
           catch: (cause) => new DatabaseError({ cause }),
@@ -327,6 +425,12 @@ export const ClaimsRepositoryLive = Layer.effect(
           try: async () => {
             await db.transaction(async (tx) => {
               await tx
+                .select({ id: claims.id })
+                .from(claims)
+                .where(eq(claims.id, input.claimId))
+                .for("update");
+
+              await tx
                 .delete(documentPages)
                 .where(eq(documentPages.documentId, input.documentId));
 
@@ -364,6 +468,38 @@ export const ClaimsRepositoryLive = Layer.effect(
                 },
                 createdAt: input.now,
               });
+
+              const pdfRows = await tx
+                .select({ extractionStatus: documents.extractionStatus })
+                .from(documents)
+                .where(
+                  and(
+                    eq(documents.claimId, input.claimId),
+                    eq(documents.mime, "application/pdf"),
+                  ),
+                );
+
+              if (
+                pdfRows.length > 0 &&
+                pdfRows.every((row) => row.extractionStatus === "READY")
+              ) {
+                await tx
+                  .insert(jobs)
+                  .values({
+                    id: randomUUID(),
+                    claimId: input.claimId,
+                    step: "extract-claim-facts",
+                    payload: { claimId: input.claimId },
+                    status: "PENDING",
+                    attempts: 0,
+                    maxAttempts: 3,
+                    runAfter: input.now,
+                    idempotencyKey: `extract-claim-facts:${input.claimId}`,
+                    createdAt: input.now,
+                    updatedAt: input.now,
+                  })
+                  .onConflictDoNothing({ target: jobs.idempotencyKey });
+              }
             });
           },
           catch: (cause) => new DatabaseError({ cause }),
@@ -400,6 +536,89 @@ export const ClaimsRepositoryLive = Layer.effect(
                 createdAt: input.now,
               });
             });
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      findDocumentText: (input) =>
+        Effect.tryPromise({
+          try: async (): Promise<DocumentTextView | null> => {
+            const [row] = await db
+              .select({
+                id: documents.id,
+                claimId: documents.claimId,
+                kind: documents.kind,
+                filename: documents.filename,
+                mime: documents.mime,
+                sizeBytes: documents.sizeBytes,
+                pageCount: documents.pageCount,
+                extractionStatus: documents.extractionStatus,
+                extractionError: documents.extractionError,
+              })
+              .from(documents)
+              .where(
+                and(
+                  eq(documents.id, input.documentId),
+                  eq(documents.claimId, input.claimId),
+                ),
+              )
+              .limit(1);
+
+            if (!row) {
+              return null;
+            }
+
+            const pageRows = await db
+              .select({
+                pageNumber: documentPages.pageNumber,
+                charCount: documentPages.charCount,
+              })
+              .from(documentPages)
+              .where(eq(documentPages.documentId, row.id))
+              .orderBy(asc(documentPages.pageNumber));
+
+            const requestedPage =
+              Number.isInteger(input.pageNumber) && input.pageNumber > 0
+                ? input.pageNumber
+                : 1;
+            const selectedPageNumber =
+              pageRows.length === 0
+                ? null
+                : Math.min(requestedPage, pageRows.length);
+            let selectedPage: DocumentPageView | null = null;
+
+            if (selectedPageNumber !== null) {
+              const [page] = await db
+                .select({
+                  pageNumber: documentPages.pageNumber,
+                  charCount: documentPages.charCount,
+                  text: documentPages.text,
+                })
+                .from(documentPages)
+                .where(
+                  and(
+                    eq(documentPages.documentId, row.id),
+                    eq(documentPages.pageNumber, selectedPageNumber),
+                  ),
+                )
+                .limit(1);
+
+              selectedPage = page ?? null;
+            }
+
+            return {
+              claimId: row.claimId,
+              id: row.id,
+              kind: row.kind,
+              filename: row.filename,
+              mime: row.mime,
+              sizeBytes: row.sizeBytes,
+              pageCount: row.pageCount ?? pageRows.length,
+              extractionStatus: row.extractionStatus,
+              extractionError: row.extractionError,
+              pages: pageRows,
+              selectedPage,
+            };
           },
           catch: (cause) => new DatabaseError({ cause }),
         }),

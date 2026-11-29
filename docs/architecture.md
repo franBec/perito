@@ -184,14 +184,93 @@ browser upload -> createClaimFromPacket
 - A `READY` document short-circuits repeated jobs and returns its page count.
 - Non-PDF documents get no job and stay `PENDING`. The extraction status is
   PDF-only; consumers filter `mime = application/pdf`.
-- The detail page shows page numbers, character counts and a 400-character
-  preview. It is a server component and renders text with
-  `whitespace-pre-wrap`.
+- The claim page shows a compact document table. The document route
+  `/claims/[id]/documents/[documentId]?page=n` renders a page index and one
+  page of full text at a time. Full text never enters the claim detail payload.
+- The document route is a server component. It loads document metadata, the
+  page index and only the selected page text. Long pages scroll inside a
+  fixed-height pane; long documents use the page index.
 - No OCR and no page rendering. A scanned PDF has empty page text.
 - Extraction stays in `features/claims` because documents belong to the claim
   aggregate. Move it to its own slice only when a second consumer exists.
 - The worker is local-only until Slice 16 adds the Compose service. Production
   PDFs stay `PENDING` until then.
+
+## LLM service and claim fact extraction
+
+Claim facts come from PDF page text only. The intake email stays in the
+`CLAIM_RECEIVED` event and never reaches the model in this slice.
+
+```text
+last PDF becomes READY
+  -> replaceDocumentPages transaction
+  -> claim row lock
+  -> all PDFs READY?
+  -> insert extract-claim-facts job (same transaction)
+  -> worker loads claim, READY PDF pages, client/policy values
+  -> redact NIF, email, phone and plate
+  -> prompt: page blocks, 8k per page, 40k total
+  -> Llm.generateObject (fixture or OpenRouter)
+  -> restore placeholders
+  -> validate shape and citation quotes against real pages
+  -> one transaction: extractions, agent run, step, calls, claim state, events
+  -> claim detail: facts table, citation links, quote panels, collapsed trace
+  -> document route: page index + one page of text
+```
+
+- The facts job is `extract-claim-facts`, payload `{ claimId }`, idempotency key
+  `extract-claim-facts:{claimId}`, `maxAttempts` 3. It inserts with
+  `onConflictDoNothing` inside the last page-extraction transaction. There is
+  no enqueue-after-commit path.
+- `replaceDocumentPages` locks the claim row before checking PDF readiness.
+  Without the lock, two concurrent last-PDF transactions can both miss the
+  enqueue.
+- A claim with a `FAILED` PDF never enqueues the facts job. Slice 4 owns the
+  failed document.
+- `Llm` is a capability slice: port, fixture adapter, OpenRouter adapter and
+  composition selection. Claim fact rules, prompt, use case and persistence
+  stay in `features/claims`.
+- One `Llm` call per attempt. The use case owns the budget: primary, one
+  corrective primary call (repair for invalid output/citations, plain retry for
+  a transient failure), one fallback call, then escalation. Configuration
+  failure stops immediately.
+- The fixture adapter is deterministic, validates with the caller's schema and
+  imports neither AI SDK nor OpenRouter. BDD and worker smoke use fixture mode.
+- The live adapter lazy-loads `ai` and `@openrouter/ai-sdk-provider`, uses
+  `createOpenRouter({ compatibility: "strict" })`, `usage: { include: true }`,
+  `provider: { require_parameters: true }`, `generateText` with
+  `Output.object(...)`, temperature 0 and `maxRetries: 0`. `generateObject` is
+  deprecated in AI SDK 7.
+- Cost comes from `providerMetadata.openrouter.usage.cost` and is stored as
+  integer USD micros. A missing cost is `null`. Fixture calls cost 0.
+- Redaction covers NIF, email, phone and plate with stable placeholders such as
+  `[[PLATE_1]]`. Prompts and responses in `llm_calls` are redacted. Logs never
+  contain a prompt, response, key or raw PII.
+- A non-null value needs a citation. A null value needs confidence 0 and no
+  citation. Quotes are matched after whitespace and case normalization against
+  the real page text. Fabricated or paraphrased quotes are invalid output.
+- Required fields: `policyNumber`, `insuredName`, `plate`, `description`.
+  Missing required fields or any non-null field below confidence 70 move the
+  claim to `NEEDS_HUMAN`. That is business state, not an error.
+- High-confidence extraction moves `RECEIVED -> TRIAGED`. Escalation moves
+  `RECEIVED -> NEEDS_HUMAN`. The transition, facts, trace and case events commit
+  in one transaction. The use case never calls `transitionClaim` separately.
+- `extractions` stores all nine fields, including nulls, and replaces the claim's
+  facts on each successful run. `documentsPresent` is derived from claim
+  documents in the UI; it is never sent to the model or persisted as a fact.
+- `agent_runs`, `agent_steps` and `llm_calls` store the trace. One `llm_calls` row
+  exists per actual call, including failures, repairs and fallback. Prompt
+  version is `claim-facts/v1`. The trace UI shows metadata and call rows, not
+  request/response text. The trace card shows a run metric strip (tokens, cost,
+  latency, calls) and a call table; it opens for failed or escalated runs.
+- The claim page renders facts in a flat, sortable table. It is a route-local
+  client component inside a server page. Citation links open the document route
+  at the cited page; the quote stays in the table.
+- A terminal model failure writes a failed run, moves the claim to
+  `NEEDS_HUMAN`, writes `CLAIM_FACTS_FAILED`, then fails the job with a terminal
+  error. The job dead-letters and the worker loop survives.
+- The worker is local-only until Slice 16. Production facts stay pending until
+  the Compose worker service exists.
 
 ## Tests
 

@@ -1,6 +1,6 @@
 # Perito implementation roadmap
 
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 Repo: `/home/pollito/Documents/code/franBec/perito`
 Scaffold commit: `1032021` — `chore: scaffold perito claims desk`
 Hackathon: FRANK Winter 2026, Software Engineer challenge
@@ -43,19 +43,22 @@ Done:
 - Claim state transition helper with atomic `case_events` writes.
 - Real-DB `pnpm test:worker` suite wired into CI `e2e`.
 - Claim intake and local document storage: `/claims` list, `/claims/new` form, multipart `POST /api/claims`, four-file demo packet, documents on the detail page.
-- PDF text extraction: one worker job per PDF, `document_pages`, document status, page counts and previews on the detail page.
+- PDF text extraction: one worker job per PDF, `document_pages`, document status, page counts and a compact document table on the detail page.
+- Document viewer route: page index and one page of full text at a time, with citation links from the facts table.
 - Broken PDFs become failed documents, write a case event and dead-letter the job without stopping the worker.
 - BDD flow `@flow:claim-intake` and `@flow:document-extraction`.
+- LLM service and citation-backed claim facts: redacted page prompt, fixture and OpenRouter adapters, repair/retry/fallback, citation validation, `extractions` and an `agent_runs`/`agent_steps`/`llm_calls` trace.
+- Facts table with sortable columns, citation links, quote panels and confidence badges; collapsed trace card; document viewer route for full page text.
+- BDD flow `@flow:fact-extraction`; worker smoke stays fixture-only.
 
 Not done:
 
-- Any LLM call.
 - Checklist, email draft, approvals, coverage, form fill, submission.
 - Trace viewer, evals, handover queue.
 - Live Coolify deployment verification and submission video.
-- Production worker service; PDFs stay `PENDING` in production until Slice 16.
+- Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 5 — LLM service and citation-backed extraction**.
+Next: **Slice 6 — Policy match**.
 
 ## Locked decisions
 
@@ -130,16 +133,12 @@ Rules:
 
 Auth tables already exist: `user`, `session`, `account`, `verification`.
 
-Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`.
+Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `agent_runs`, `agent_steps`, `llm_calls`.
 
 Domain tables to add:
 
-- `extractions` — claim_id, document_id, field, value, page, quote, confidence
 - `checklist_items` — claim_id, key, label, required, status, evidence
 - `policy_clauses` — policy_id, clause_ref, page, text (optional if full-context works)
-- `agent_runs` — claim_id, state, model, started_at, finished_at, cost
-- `agent_steps` — run_id, name, status, input, output, error, latency
-- `llm_calls` — run_id, step, model, prompt_version, tokens, cost, request, response
 - `tool_calls` — run_id, tool, input, output, error, latency
 - `approvals` — claim_id, type, payload, status, decided_by, decided_at
 - `outbox` — claim_id, to, subject, body, status, sent_at
@@ -158,7 +157,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 2 — Durable worker and job queue
 - [x] Slice 3 — Claim intake upload and storage
 - [x] Slice 4 — PDF text extraction and document pages
-- [ ] Slice 5 — LLM service and citation-backed extraction
+- [x] Slice 5 — LLM service and citation-backed extraction
 - [ ] Slice 6 — Policy match
 - [ ] Slice 7 — Document checklist and missing-doc detection
 - [ ] Slice 8 — Client email draft, approval, mock outbox, reply resume
@@ -318,13 +317,15 @@ Build:
 Acceptance:
 
 - Policy PDF produces one row per page with text.
-- Case page shows “Page 1..N” and text preview.
+- Document route shows the page index and page text.
 - Broken PDF escalates instead of crashing.
 - Unit test covers page splitting with a fixture.
 
 Acceptance met: `pnpm verify`, `pnpm test:worker` (9/9), `pnpm test:bdd` (9/9) and `pnpm build` pass. `@flow:document-extraction` covers the demo packet and the broken PDF. The worker-smoke suite proves the failed document, dead-lettered job, case event and worker survival. Production stays `PENDING` until the worker service lands in Slice 16.
 
 ### Slice 5 — LLM service and citation-backed extraction
+
+Status: done. Migration `drizzle/0005_shallow_praxagora.sql`.
 
 Goal: first real agent step. Extract claim facts with citations and trace every call.
 
@@ -349,6 +350,8 @@ Acceptance:
 - Model failure retries once, then escalates.
 - Cost and latency appear in the trace.
 - Unit tests use a fake `Llm` layer; no network in CI.
+
+Acceptance met: `pnpm verify:full` passes (`pnpm test:worker` 9/9, `pnpm test:bdd` 10/10). `@flow:fact-extraction` covers the demo packet, the facts card, a citation quote and a reload. Retry/fallback tests use an injected fake call function, and BDD/worker smoke run fixture mode with no network. A manual live OpenRouter run extracted all required fields at confidence 100 with citations, 741 input / 4,323 output tokens, 2,489 USD micros and 13.7 s latency. Production facts stay pending until Slice 16.
 
 ### Slice 6 — Policy match
 
@@ -711,8 +714,8 @@ pnpm test:e2e
 
 ## Open items
 
-- Add `OPENROUTER_API_KEY` to local `.env` before Slice 5.
-- Choose and document the exact prompt versions when Slice 5 lands.
+- Keep `OPENROUTER_API_KEY` in local `.env` for live demo runs. BDD and CI never need it.
+- Prompt version `claim-facts/v1` is documented in `docs/architecture.md` and `AGENTS.md`. Bump it when the prompt changes.
 - Generate the Atlântica claim form template when Slice 10 lands.
 - Write `docs/coolify.md` when Slice 16 starts.
 - Keep the demo password out of the repo; put it in the submission email and Coolify env.

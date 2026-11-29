@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DOCUMENT_PAGE_PREVIEW_LENGTH,
   classifyPdfError,
-  documentPagePreview,
   extractionMessage,
   sanitizePageText,
 } from "./extraction";
@@ -60,19 +58,5 @@ describe("page text sanitizing", () => {
 
   it("keeps other whitespace", () => {
     expect(sanitizePageText("line one\nline two")).toBe("line one\nline two");
-  });
-});
-
-describe("document page preview", () => {
-  it("keeps short text unchanged", () => {
-    expect(documentPagePreview("short page")).toBe("short page");
-  });
-
-  it("truncates long text and appends an ellipsis", () => {
-    const text = "a".repeat(DOCUMENT_PAGE_PREVIEW_LENGTH + 1);
-
-    expect(documentPagePreview(text)).toBe(
-      `${"a".repeat(DOCUMENT_PAGE_PREVIEW_LENGTH)}…`,
-    );
   });
 });

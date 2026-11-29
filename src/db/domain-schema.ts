@@ -201,3 +201,29 @@ export const caseEvents = pgTable(
     ),
   ],
 );
+
+export const extractions = pgTable(
+  "extractions",
+  {
+    id: text("id").primaryKey(),
+    claimId: text("claim_id")
+      .notNull()
+      .references(() => claims.id, { onDelete: "cascade" }),
+    documentId: text("document_id").references(() => documents.id, {
+      onDelete: "set null",
+    }),
+    pageNumber: integer("page_number"),
+    field: text("field").notNull(),
+    value: text("value"),
+    confidence: integer("confidence").notNull(),
+    quote: text("quote"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index("extractions_claim_id_idx").on(table.claimId),
+    uniqueIndex("extractions_claim_id_field_idx").on(
+      table.claimId,
+      table.field,
+    ),
+  ],
+);

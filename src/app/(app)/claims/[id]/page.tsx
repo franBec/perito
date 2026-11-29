@@ -1,13 +1,27 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
   documentKindLabel,
   getClaimDetail,
   type ClaimDocument,
+  type ClaimFactView,
+  type ClaimRunView,
 } from "@/features/claims";
 import { runQuery } from "@/lib/query";
+
+import { ClaimFactsTable } from "./claim-facts-table";
+import { TraceCard } from "./trace-card";
 
 const euro = new Intl.NumberFormat("en-GB", {
   style: "currency",
@@ -32,6 +46,40 @@ function formatBytes(bytes: number): string {
   }
 
   return `${sizeFormat.format(bytes / (1024 * 1024))} MB`;
+}
+
+function documentsPresentLabel(documents: ClaimDocument[]): string {
+  if (documents.length === 0) {
+    return "none";
+  }
+
+  const counts = new Map<ClaimDocument["kind"], number>();
+
+  for (const document of documents) {
+    counts.set(document.kind, (counts.get(document.kind) ?? 0) + 1);
+  }
+
+  return [...counts.entries()]
+    .map(([kind, count]) =>
+      count === 1
+        ? documentKindLabel(kind)
+        : `${count} × ${documentKindLabel(kind)}`,
+    )
+    .join(", ");
+}
+
+function documentStatusVariant(
+  document: ClaimDocument,
+): "secondary" | "destructive" | "outline" {
+  if (document.extractionStatus === "FAILED") {
+    return "destructive";
+  }
+
+  if (document.extractionStatus === "READY") {
+    return "secondary";
+  }
+
+  return "outline";
 }
 
 function DetailRow({ label, value }: { label: string; value: string }) {
@@ -59,55 +107,223 @@ function extractionLabel(document: ClaimDocument): string {
   return "Extraction pending";
 }
 
-function DocumentExtraction({ document }: { document: ClaimDocument }) {
-  if (document.mime !== "application/pdf") {
+function documentTextHref(
+  claimId: string,
+  document: ClaimDocument,
+): string | null {
+  if (
+    document.mime !== "application/pdf" ||
+    document.extractionStatus !== "READY"
+  ) {
     return null;
   }
 
-  if (document.extractionStatus === "PENDING") {
-    return (
-      <p className="mt-2 text-sm text-muted-foreground">
-        Text extraction pending.
-      </p>
-    );
-  }
+  return `/claims/${claimId}/documents/${document.id}?page=1`;
+}
 
-  if (document.extractionStatus === "FAILED") {
-    return (
-      <p className="mt-2 text-sm text-muted-foreground">
-        Text extraction failed:{" "}
-        {document.extractionError ?? "Unknown extraction error."}
-      </p>
-    );
-  }
+function ExtractedFacts({
+  claimId,
+  state,
+  facts,
+  documents,
+  latestRun,
+}: {
+  claimId: string;
+  state: string;
+  facts: ClaimFactView[];
+  documents: ClaimDocument[];
+  latestRun: ClaimRunView | null;
+}) {
+  const requiredFacts = facts.filter((fact) => fact.required);
+  const requiredPresent = requiredFacts.filter(
+    (fact) => fact.value !== null,
+  ).length;
+  const needsReview =
+    facts.some((fact) => fact.needsReview) || state === "NEEDS_HUMAN";
 
-  if (document.pages.length === 0) {
-    return (
-      <p className="mt-2 text-sm text-muted-foreground">
-        No text layer found in this PDF.
-      </p>
-    );
+  return (
+    <Card data-testid="claim-facts">
+      <CardHeader className="flex flex-row items-start justify-between gap-2">
+        <CardTitle>Extracted facts</CardTitle>
+        {facts.length > 0 ? (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">
+              {requiredPresent}/{requiredFacts.length} required
+            </span>
+            {needsReview ? (
+              <Badge variant="destructive">Needs review</Badge>
+            ) : null}
+          </div>
+        ) : needsReview ? (
+          <Badge variant="destructive">Needs review</Badge>
+        ) : null}
+      </CardHeader>
+      <CardContent>
+        {facts.length === 0 ? (
+          latestRun?.status === "FAILED" ? (
+            <p className="text-sm text-muted-foreground">
+              Fact extraction failed:{" "}
+              {latestRun.error ?? "Unknown extraction error."}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Facts will appear after the PDF pages are ready.
+            </p>
+          )
+        ) : (
+          <>
+            <ClaimFactsTable claimId={claimId} facts={facts} />
+            <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
+              Documents present: {documentsPresentLabel(documents)}
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function DocumentStatus({ document }: { document: ClaimDocument }) {
+  if (document.mime !== "application/pdf") {
+    return <span className="text-sm text-muted-foreground">—</span>;
   }
 
   return (
-    <div className="mt-3 space-y-4 border-t pt-3">
-      {document.pages.map((page) => (
-        <div key={page.pageNumber} className="space-y-1">
-          <p className="font-mono text-xs text-muted-foreground">
-            Page {page.pageNumber} · {page.charCount} chars
-          </p>
-          <p className="whitespace-pre-wrap break-words text-sm">
-            {page.preview.length > 0 ? (
-              page.preview
-            ) : (
-              <span className="text-muted-foreground">
-                No text on this page.
-              </span>
-            )}
-          </p>
-        </div>
-      ))}
+    <div className="space-y-1">
+      <Badge variant={documentStatusVariant(document)}>
+        {extractionLabel(document)}
+      </Badge>
+      {document.extractionStatus === "FAILED" ? (
+        <p className="max-w-[14rem] whitespace-normal text-xs text-muted-foreground">
+          {document.extractionError ?? "Unknown extraction error."}
+        </p>
+      ) : null}
     </div>
+  );
+}
+
+function DocumentAction({
+  claimId,
+  document,
+}: {
+  claimId: string;
+  document: ClaimDocument;
+}) {
+  const href = documentTextHref(claimId, document);
+
+  if (href === null) {
+    return <span className="text-sm text-muted-foreground">—</span>;
+  }
+
+  return (
+    <Link
+      href={href}
+      className="text-sm underline underline-offset-2 hover:text-muted-foreground"
+    >
+      View text
+    </Link>
+  );
+}
+
+function DocumentsCard({
+  claimId,
+  documents,
+}: {
+  claimId: string;
+  documents: ClaimDocument[];
+}) {
+  return (
+    <Card id="documents" className="scroll-mt-24">
+      <CardHeader>
+        <CardTitle>Documents</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {documents.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No documents yet.</p>
+        ) : (
+          <>
+            <div className="hidden lg:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-[44%] text-xs font-normal text-muted-foreground">
+                      Document
+                    </TableHead>
+                    <TableHead className="text-xs font-normal text-muted-foreground">
+                      Pages
+                    </TableHead>
+                    <TableHead className="text-xs font-normal text-muted-foreground">
+                      Status
+                    </TableHead>
+                    <TableHead className="text-right text-xs font-normal text-muted-foreground">
+                      Action
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {documents.map((document) => (
+                    <TableRow key={document.id}>
+                      <TableCell className="whitespace-normal py-3">
+                        <p className="truncate text-sm font-medium">
+                          {document.filename}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {documentKindLabel(document.kind)} ·{" "}
+                          {formatBytes(document.sizeBytes)}
+                        </p>
+                      </TableCell>
+                      <TableCell className="py-3 text-sm">
+                        {document.pageCount !== null
+                          ? formatPageCount(document.pageCount)
+                          : "—"}
+                      </TableCell>
+                      <TableCell className="whitespace-normal py-3">
+                        <DocumentStatus document={document} />
+                      </TableCell>
+                      <TableCell className="py-3 text-right">
+                        <DocumentAction
+                          claimId={claimId}
+                          document={document}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            <ul className="divide-y lg:hidden">
+              {documents.map((document) => (
+                <li
+                  key={document.id}
+                  className="space-y-2 py-3 first:pt-0 last:pb-0"
+                >
+                  <div>
+                    <p className="truncate text-sm font-medium">
+                      {document.filename}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {documentKindLabel(document.kind)} ·{" "}
+                      {formatBytes(document.sizeBytes)}
+                      {document.pageCount !== null
+                        ? ` · ${formatPageCount(document.pageCount)}`
+                        : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <DocumentStatus document={document} />
+                    <DocumentAction
+                      claimId={claimId}
+                      document={document}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -190,53 +406,17 @@ export default async function ClaimDetailPage({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Documents</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {claim.documents.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No documents yet.</p>
-          ) : (
-            <ul className="divide-y">
-              {claim.documents.map((document) => (
-                <li
-                  key={document.id}
-                  className="space-y-2 py-3 first:pt-0 last:pb-0"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
-                        {document.filename}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {documentKindLabel(document.kind)} · {document.mime} ·{" "}
-                        {formatBytes(document.sizeBytes)}
-                        {document.pageCount !== null &&
-                        document.pageCount > 0
-                          ? ` · ${formatPageCount(document.pageCount)}`
-                          : ""}
-                      </p>
-                    </div>
-                    {document.mime === "application/pdf" ? (
-                      <Badge
-                        variant={
-                          document.extractionStatus === "FAILED"
-                            ? "destructive"
-                            : "secondary"
-                        }
-                      >
-                        {extractionLabel(document)}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <DocumentExtraction document={document} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      <ExtractedFacts
+        claimId={claim.id}
+        state={claim.state}
+        facts={claim.facts}
+        documents={claim.documents}
+        latestRun={claim.latestRun}
+      />
+
+      <TraceCard run={claim.latestRun} />
+
+      <DocumentsCard claimId={claim.id} documents={claim.documents} />
     </div>
   );
 }
