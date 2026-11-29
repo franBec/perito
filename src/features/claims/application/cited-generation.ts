@@ -197,16 +197,16 @@ function failedResult<T>(
   };
 }
 
-export function generateCitedObjectWithLlm<T>(input: {
-  system: string;
-  prompt: string;
-  schemaName: string;
-  redactor: SensitiveRedactor;
-  now: () => Date;
-  call: CitedCall<T>;
-  validate: (generation: LlmGeneration<T>) => CitedValidation<T>;
-}): Effect.Effect<CitedAttemptResult<T>, never, never> {
-  return Effect.gen(function* () {
+export const generateCitedObjectWithLlm = Effect.fn("generateCitedObjectWithLlm")(
+  function* <T>(input: {
+    system: string;
+    prompt: string;
+    schemaName: string;
+    redactor: SensitiveRedactor;
+    now: () => Date;
+    call: CitedCall<T>;
+    validate: (generation: LlmGeneration<T>) => CitedValidation<T>;
+  }): Effect.fn.Return<CitedAttemptResult<T>, never, never> {
     const calls: AgentLlmCallRecord[] = [];
     let attempt = 0;
     let lastIssues: string[] = [];
@@ -373,5 +373,5 @@ export function generateCitedObjectWithLlm<T>(input: {
     }
 
     return failedResult(calls, "INVALID_OUTPUT");
-  });
-}
+  },
+);

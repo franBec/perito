@@ -27,20 +27,20 @@ const MAX_POLICY_NUMBER_LENGTH = 40;
 const MIME_REJECTION_MESSAGE =
   "Only PDF, PNG and JPEG files are accepted.";
 
-export function createClaimFromPacket(input: {
-  emailSubject: string;
-  emailBody?: string;
-  policyNumber?: string;
-  files: PreparedUpload[];
-  limits: UploadLimits;
-  actor: string;
-  now: Date;
-}): Effect.Effect<
-  { id: string },
-  AppError,
-  ClaimsRepository | DocumentStorage
-> {
-  return Effect.gen(function* () {
+export const createClaimFromPacket = Effect.fn("createClaimFromPacket")(
+  function* (input: {
+    emailSubject: string;
+    emailBody?: string;
+    policyNumber?: string;
+    files: PreparedUpload[];
+    limits: UploadLimits;
+    actor: string;
+    now: Date;
+  }): Effect.fn.Return<
+    { id: string },
+    AppError,
+    ClaimsRepository | DocumentStorage
+  > {
     const repository = yield* ClaimsRepository;
     const storage = yield* DocumentStorage;
 
@@ -278,5 +278,5 @@ export function createClaimFromPacket(input: {
           storage.remove(savedKeys).pipe(Effect.andThen(Effect.fail(error))),
         ),
       );
-  });
-}
+  },
+);

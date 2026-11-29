@@ -11,10 +11,10 @@ import {
   type EnqueueJobInput,
 } from "../ports/jobs-repository";
 
-export function enqueueJob(
-  input: EnqueueJobInput,
-): Effect.Effect<Job, AppError, JobsRepository> {
-  return Effect.gen(function* () {
+export const enqueueJob = Effect.fn("enqueueJob")(
+  function* (
+    input: EnqueueJobInput,
+  ): Effect.fn.Return<Job, AppError, JobsRepository> {
     const repository = yield* JobsRepository;
 
     return yield* repository.enqueue({
@@ -26,5 +26,5 @@ export function enqueueJob(
       runAfter: input.runAfter ?? input.now,
       idempotencyKey: input.idempotencyKey ?? randomUUID(),
     });
-  });
-}
+  },
+);

@@ -14,15 +14,15 @@ import { ClaimsRepository } from "../ports/claims-repository";
 import { DocumentStorage } from "../ports/document-storage";
 import { PdfTextExtractor } from "../ports/pdf-text-extractor";
 
-export function extractDocumentPages(input: {
-  documentId: string;
-  now: Date;
-}): Effect.Effect<
-  { pageCount: number },
-  AppError,
-  ClaimsRepository | DocumentStorage | PdfTextExtractor
-> {
-  return Effect.gen(function* () {
+export const extractDocumentPages = Effect.fn("extractDocumentPages")(
+  function* (input: {
+    documentId: string;
+    now: Date;
+  }): Effect.fn.Return<
+    { pageCount: number },
+    AppError,
+    ClaimsRepository | DocumentStorage | PdfTextExtractor
+  > {
     const repository = yield* ClaimsRepository;
     const storage = yield* DocumentStorage;
     const extractor = yield* PdfTextExtractor;
@@ -97,5 +97,5 @@ export function extractDocumentPages(input: {
     });
 
     return { pageCount: extracted.pageCount };
-  });
-}
+  },
+);

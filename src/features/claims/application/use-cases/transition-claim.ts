@@ -10,17 +10,17 @@ import type { ClaimState } from "../../domain/claim";
 import { canTransitionClaimState } from "../../domain/transitions";
 import { ClaimsRepository } from "../ports/claims-repository";
 
-export function transitionClaim(
-  claimId: string,
-  to: ClaimState,
-  actor: string,
-  now: Date,
-): Effect.Effect<
-  { state: ClaimState; version: number },
-  AppError,
-  ClaimsRepository
-> {
-  return Effect.gen(function* () {
+export const transitionClaim = Effect.fn("transitionClaim")(
+  function* (
+    claimId: string,
+    to: ClaimState,
+    actor: string,
+    now: Date,
+  ): Effect.fn.Return<
+    { state: ClaimState; version: number },
+    AppError,
+    ClaimsRepository
+  > {
     const repository = yield* ClaimsRepository;
     const current = yield* repository.getState(claimId);
 
@@ -44,5 +44,5 @@ export function transitionClaim(
       actor,
       now,
     });
-  });
-}
+  },
+);

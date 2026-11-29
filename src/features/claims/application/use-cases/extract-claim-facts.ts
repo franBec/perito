@@ -41,15 +41,15 @@ export type ClaimFactsResult =
     }
   | { status: "SKIPPED"; reason: "ALREADY_EXTRACTED" };
 
-export function extractClaimFacts(input: {
-  claimId: string;
-  now: () => Date;
-}): Effect.Effect<
-  ClaimFactsResult,
-  AppError,
-  ClaimFactsRepository | Llm
-> {
-  return Effect.gen(function* () {
+export const extractClaimFacts = Effect.fn("extractClaimFacts")(
+  function* (input: {
+    claimId: string;
+    now: () => Date;
+  }): Effect.fn.Return<
+    ClaimFactsResult,
+    AppError,
+    ClaimFactsRepository | Llm
+  > {
     const repository = yield* ClaimFactsRepository;
     const llm = yield* Llm;
 
@@ -284,5 +284,5 @@ export function extractClaimFacts(input: {
       runId,
       state: "TRIAGED",
     } as const;
-  });
-}
+  },
+);
