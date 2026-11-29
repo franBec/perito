@@ -7,11 +7,7 @@ import { createSensitiveRedactor } from "@/features/llm";
 
 import type { ClaimType } from "../domain/claim";
 import type { DocumentKind } from "../domain/document";
-import {
-  MAX_PAGE_PROMPT_CHARS,
-  MAX_TOTAL_PROMPT_CHARS,
-  buildPromptDocumentBlocks,
-} from "./prompt-blocks";
+import { buildPromptDocumentBlocks } from "./prompt-blocks";
 
 export {
   MAX_PAGE_PROMPT_CHARS,
