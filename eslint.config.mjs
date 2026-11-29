@@ -12,6 +12,21 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    files: ["src/features/*/application/**/*.ts"],
+    ignores: ["**/*.test.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ExportNamedDeclaration > FunctionDeclaration > BlockStatement > ReturnStatement > CallExpression[callee.object.name='Effect'][callee.property.name='gen']",
+          message:
+            'Use Effect.fn("name")(function* ...) for exported use cases, not export function returning Effect.gen.',
+        },
+      ],
+    },
+  },
+  {
     files: [
       "src/lib/logger.ts",
       "scripts/**/*.ts",
