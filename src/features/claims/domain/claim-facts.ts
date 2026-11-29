@@ -1,5 +1,20 @@
 import { z } from "zod";
 
+import {
+  citationSchema,
+  isQuoteInPageText,
+  type Citation,
+  type CitationPageIndex,
+} from "./citation";
+
+export {
+  buildCitationPageIndex,
+  citationSchema,
+  isQuoteInPageText,
+  normalizeCitationText,
+} from "./citation";
+export type { Citation, CitationPageIndex } from "./citation";
+
 export const CLAIM_FACT_FIELDS = [
   "policyNumber",
   "insuredName",
@@ -45,21 +60,7 @@ export function isRequiredClaimFactField(field: ClaimFactField): boolean {
   );
 }
 
-export const citationSchema = z.object({
-  documentId: z.string().min(1).describe("The document id from the page block."),
-  pageNumber: z
-    .number()
-    .int()
-    .min(1)
-    .describe("The 1-based page number from the page block."),
-  quote: z
-    .string()
-    .min(1)
-    .max(600)
-    .describe("An exact quote copied from the cited page."),
-});
-
-export type ClaimFactCitation = z.infer<typeof citationSchema>;
+export type ClaimFactCitation = Citation;
 
 const cited = <T extends z.ZodType>(value: T) =>
   z.object({
@@ -121,44 +122,6 @@ export type ClaimFactsIssue = {
   code: ClaimFactsIssueCode;
   message: string;
 };
-
-export type CitationPageIndex = Map<string, Map<number, string>>;
-
-export function buildCitationPageIndex(
-  documents: ReadonlyArray<{
-    id: string;
-    pages: ReadonlyArray<{ pageNumber: number; text: string }>;
-  }>,
-): CitationPageIndex {
-  const index: CitationPageIndex = new Map();
-
-  for (const document of documents) {
-    index.set(
-      document.id,
-      new Map(document.pages.map((page) => [page.pageNumber, page.text])),
-    );
-  }
-
-  return index;
-}
-
-export function normalizeCitationText(text: string): string {
-  return text
-    .normalize("NFC")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-}
-
-export function isQuoteInPageText(quote: string, pageText: string): boolean {
-  const normalizedQuote = normalizeCitationText(quote);
-
-  if (normalizedQuote.length === 0) {
-    return false;
-  }
-
-  return normalizeCitationText(pageText).includes(normalizedQuote);
-}
 
 export function claimFactsShapeIssues(facts: ClaimFacts): ClaimFactsIssue[] {
   const issues: ClaimFactsIssue[] = [];
