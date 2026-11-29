@@ -29,6 +29,7 @@ export const agentRuns = pgTable(
     claimId: text("claim_id")
       .notNull()
       .references(() => claims.id, { onDelete: "cascade" }),
+    kind: text("kind").default("CLAIM_FACTS").notNull(),
     status: agentRunStatusEnum("status").notNull(),
     model: text("model").notNull(),
     promptVersion: text("prompt_version").notNull(),

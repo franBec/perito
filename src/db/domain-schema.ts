@@ -119,6 +119,7 @@ export const claims = pgTable(
     state: claimStateEnum("state").default("RECEIVED").notNull(),
     claimType: claimTypeEnum("claim_type").notNull(),
     summary: text("summary"),
+    policyMatchMethod: text("policy_match_method"),
     version: integer("version").default(1).notNull(),
     attempts: integer("attempts").default(0).notNull(),
     ...timestamps(),
@@ -224,6 +225,37 @@ export const extractions = pgTable(
     uniqueIndex("extractions_claim_id_field_idx").on(
       table.claimId,
       table.field,
+    ),
+  ],
+);
+
+export const policyClauses = pgTable(
+  "policy_clauses",
+  {
+    id: text("id").primaryKey(),
+    claimId: text("claim_id")
+      .notNull()
+      .references(() => claims.id, { onDelete: "cascade" }),
+    policyId: text("policy_id")
+      .notNull()
+      .references(() => policies.id, { onDelete: "cascade" }),
+    documentId: text("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    clauseRef: text("clause_ref").notNull(),
+    title: text("title").notNull(),
+    coverageTopic: text("coverage_topic").notNull(),
+    pageNumber: integer("page_number").notNull(),
+    quote: text("quote").notNull(),
+    confidence: integer("confidence").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index("policy_clauses_claim_id_idx").on(table.claimId),
+    index("policy_clauses_policy_id_idx").on(table.policyId),
+    uniqueIndex("policy_clauses_claim_id_clause_ref_idx").on(
+      table.claimId,
+      table.clauseRef,
     ),
   ],
 );

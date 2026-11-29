@@ -1,7 +1,7 @@
 import "dotenv/config";
 
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { and, eq } from "drizzle-orm";
@@ -34,7 +34,8 @@ process.env.DATABASE_URL = pickDatabaseUrl();
 process.env.LLM_MODE = "fixture";
 
 const { db, client } = await import("../src/db");
-const { caseEvents, claims, documents, jobs } = await import("../src/db/schema");
+const { agentRuns, caseEvents, claims, documents, jobs, policyClauses } =
+  await import("../src/db/schema");
 const { runEffect } = await import("../src/effect/runtime");
 const { enqueueJob } = await import("../src/features/jobs");
 const { createClaimFromPacket, transitionClaim } = await import(
@@ -424,6 +425,111 @@ async function brokenPdfDeadLettersAndWorkerSurvives() {
   assert(echoRow.status === "COMPLETED", `expected COMPLETED, got ${echoRow.status}`);
 }
 
+async function demoPacketMatchesAndCitesClauses() {
+  const directory = path.resolve("assets", "demo-packet");
+  const packet = [
+    { filename: "policy.pdf", kind: "POLICY" as const },
+    { filename: "damage-front.png", kind: "PHOTO" as const },
+    { filename: "damage-rear.png", kind: "PHOTO" as const },
+    { filename: "invoice.pdf", kind: "INVOICE" as const },
+  ];
+  const files = await Promise.all(
+    packet.map(async (file) => ({
+      ...file,
+      data: new Uint8Array(await readFile(path.join(directory, file.filename))),
+    })),
+  );
+
+  const created = await runEffect(
+    createClaimFromPacket({
+      emailSubject: "Smoke policy match",
+      policyNumber: "AP-2024-88421",
+      files,
+      limits: { maxFileBytes: 1024 * 1024, maxTotalBytes: 4 * 1024 * 1024 },
+      actor: "smoke",
+      now: new Date(),
+    }),
+  );
+
+  createdClaimIds.push(created.id);
+
+  for (;;) {
+    const result = await runWorkerOnce(
+      config(`smoke-policy-${randomUUID()}`),
+      workerHandlers,
+    );
+
+    if (!result.processed) {
+      break;
+    }
+  }
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, created.id));
+
+  assert(claimRow !== undefined, "matched claim row is missing");
+  assert(
+    claimRow.state === "MATCHED",
+    `expected MATCHED, got ${claimRow.state}`,
+  );
+  assert(
+    claimRow.policyId === "22222222-2222-4222-8222-222222222222",
+    `unexpected policy id: ${claimRow.policyId}`,
+  );
+  assert(
+    claimRow.policyMatchMethod === "POLICY_NUMBER",
+    `unexpected match method: ${claimRow.policyMatchMethod}`,
+  );
+
+  const clauses = await db
+    .select()
+    .from(policyClauses)
+    .where(eq(policyClauses.claimId, created.id));
+
+  assert(clauses.length === 5, `expected 5 clauses, got ${clauses.length}`);
+
+  const franchise = clauses.find((clause) => clause.clauseRef === "4.2");
+
+  assert(franchise !== undefined, "clause 4.2 is missing");
+  assert(
+    franchise.quote ===
+      "A franquia de 300 EUR aplica-se a cada sinistro de colisão.",
+    `unexpected clause quote: ${franchise.quote}`,
+  );
+  assert(franchise.pageNumber === 1, "clause 4.2 is not on page 1");
+
+  const territorial = clauses.find((clause) => clause.clauseRef === "8.1");
+
+  assert(territorial !== undefined, "clause 8.1 is missing");
+  assert(territorial.pageNumber === 2, "clause 8.1 is not on page 2");
+
+  const runs = await db
+    .select()
+    .from(agentRuns)
+    .where(eq(agentRuns.claimId, created.id));
+
+  assert(
+    runs.some((run) => run.kind === "POLICY_CLAUSES"),
+    "missing policy clauses run",
+  );
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, created.id));
+
+  assert(
+    events.some((event) => event.type === "POLICY_MATCHED"),
+    "missing POLICY_MATCHED event",
+  );
+  assert(
+    events.some((event) => event.type === "POLICY_CLAUSES_EXTRACTED"),
+    "missing POLICY_CLAUSES_EXTRACTED event",
+  );
+}
+
 const cases: readonly [string, () => Promise<void>][] = [
   ["broken PDF dead-letters and the worker survives", brokenPdfDeadLettersAndWorkerSurvives],
   ["echo completes", echoCompletes],
@@ -434,6 +540,10 @@ const cases: readonly [string, () => Promise<void>][] = [
   ["two workers do not duplicate", twoWorkersDoNotDuplicate],
   ["claim transition writes a case event", claimTransitionWritesCaseEvent],
   ["enqueue is idempotent", enqueueIsIdempotent],
+  [
+    "demo packet matches the policy and cites clauses",
+    demoPacketMatchesAndCitesClauses,
+  ],
 ];
 
 async function main() {

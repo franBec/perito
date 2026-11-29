@@ -186,6 +186,16 @@ export class ClaimFactsExtractionError extends Data.TaggedError(
   readonly retryable = false as const;
 }
 
+export class PolicyClausesExtractionError extends Data.TaggedError(
+  "PolicyClausesExtractionError",
+)<{
+  message: string;
+  reason: "CONFIGURATION" | "MODEL_FAILED" | "INVALID_OUTPUT";
+}> {
+  readonly code = "INTERNAL" as const;
+  readonly retryable = false as const;
+}
+
 export function isAppError(value: unknown): value is AppError {
   if (typeof value !== "object" || value === null) {
     return false;

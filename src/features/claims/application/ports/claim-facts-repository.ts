@@ -7,10 +7,10 @@ import type { AgentRunStatus } from "../../domain/agent-trace";
 import type { ClaimFactExtractionRow } from "../../domain/claim-facts";
 import type { DocumentKind } from "../../domain/document";
 import type {
-  ClaimFactsCallRecord,
-  ClaimFactsRunRecord,
-  ClaimFactsStepRecord,
-} from "../claim-facts-trace";
+  AgentLlmCallRecord,
+  AgentRunRecord,
+  AgentStepRecord,
+} from "../agent-trace-records";
 
 export type LoadedClaimFactsDocument = {
   id: string;
@@ -36,13 +36,20 @@ export type LoadedClaimFactsInput = {
   existingFactCount: number;
 };
 
+export type ClaimFactsFollowUpJob = {
+  id: string;
+  step: "match-policy";
+  payload: { claimId: string };
+  idempotencyKey: string;
+};
+
 export type SaveClaimFactsInput = {
   claimId: string;
   targetState: "TRIAGED" | "NEEDS_HUMAN";
   now: Date;
-  run: ClaimFactsRunRecord;
-  step: ClaimFactsStepRecord;
-  calls: ClaimFactsCallRecord[];
+  run: AgentRunRecord;
+  step: AgentStepRecord;
+  calls: AgentLlmCallRecord[];
   facts: ClaimFactExtractionRow[];
   event: {
     id: string;
@@ -50,6 +57,7 @@ export type SaveClaimFactsInput = {
     payload: Record<string, unknown>;
     createdAt: Date;
   };
+  followUpJobs: ClaimFactsFollowUpJob[];
 };
 
 export interface ClaimFactsRepositoryShape {

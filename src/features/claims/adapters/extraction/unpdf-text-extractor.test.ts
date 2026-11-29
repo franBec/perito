@@ -61,9 +61,10 @@ describe("unpdf text extraction", () => {
 
     const result = await Effect.runPromise(extractWithLayer(data));
 
-    expect(result.pageCount).toBe(1);
+    expect(result.pageCount).toBe(2);
     expect(result.pages[0]?.text).toContain("Atlântica Seguros");
     expect(result.pages[0]?.text).toContain("AP-2024-88421");
+    expect(result.pages[1]?.text).toContain("Cláusula 6.1");
   });
 
   it("classifies broken bytes as a broken PDF", async () => {
