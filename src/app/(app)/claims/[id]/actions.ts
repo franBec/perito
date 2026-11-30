@@ -1,0 +1,86 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import {
+  approveClientEmail,
+  rejectClientEmail,
+  simulateClientReply,
+} from "@/features/claims";
+import { runAction } from "@/lib/action";
+import { env } from "@/lib/env";
+import { requireSession } from "@/lib/session";
+
+export async function approveClientEmailAction(input: {
+  claimId: string;
+  approvalId: string;
+  subject: string;
+  body: string;
+}) {
+  const session = await requireSession();
+
+  const result = await runAction(
+    approveClientEmail({
+      claimId: input.claimId,
+      approvalId: input.approvalId,
+      subject: input.subject,
+      body: input.body,
+      actor: session.user.email,
+      now: new Date(),
+    }),
+  );
+
+  if (result.ok) {
+    revalidatePath(`/claims/${input.claimId}`);
+  }
+
+  return result;
+}
+
+export async function rejectClientEmailAction(input: {
+  claimId: string;
+  approvalId: string;
+  reason: string;
+}) {
+  const session = await requireSession();
+
+  const result = await runAction(
+    rejectClientEmail({
+      claimId: input.claimId,
+      approvalId: input.approvalId,
+      reason: input.reason,
+      actor: session.user.email,
+      now: new Date(),
+    }),
+  );
+
+  if (result.ok) {
+    revalidatePath(`/claims/${input.claimId}`);
+  }
+
+  return result;
+}
+
+export async function simulateClientReplyAction(input: {
+  claimId: string;
+}) {
+  const session = await requireSession();
+
+  const result = await runAction(
+    simulateClientReply({
+      claimId: input.claimId,
+      actor: session.user.email,
+      now: new Date(),
+      limits: {
+        maxFileBytes: env.UPLOAD_MAX_FILE_BYTES,
+        maxTotalBytes: env.UPLOAD_MAX_TOTAL_BYTES,
+      },
+    }),
+  );
+
+  if (result.ok) {
+    revalidatePath(`/claims/${input.claimId}`);
+  }
+
+  return result;
+}

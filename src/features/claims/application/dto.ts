@@ -1,4 +1,5 @@
 import type { ClaimState } from "../domain/claim";
+import type { ApprovalStatus, OutboxStatus } from "../domain/approval";
 import type {
   AgentRunKind,
   AgentRunStatus,
@@ -106,6 +107,28 @@ export type ClaimChecklistView = {
   items: ClaimChecklistItemView[];
 };
 
+export type ClaimEmailStatus = "NONE" | ApprovalStatus;
+
+export type ClaimEmailOutboxView = {
+  status: OutboxStatus;
+  sentAt: Date | null;
+  providerMessageId: string | null;
+};
+
+export type ClaimEmailView = {
+  status: ClaimEmailStatus;
+  approvalId: string | null;
+  to: string | null;
+  subject: string | null;
+  body: string | null;
+  missingItemKeys: string[];
+  decidedBy: string | null;
+  decidedAt: Date | null;
+  reason: string | null;
+  outbox: ClaimEmailOutboxView | null;
+  skippedReason: "NO_MISSING_ITEMS" | "NO_RECIPIENT" | null;
+};
+
 export type ClaimDetail = {
   id: string;
   state: ClaimState;
@@ -116,6 +139,7 @@ export type ClaimDetail = {
   policyMatch: ClaimPolicyMatchView;
   policyClauses: ClaimPolicyClausesView;
   checklist: ClaimChecklistView;
+  email: ClaimEmailView;
   documents: ClaimDocument[];
   facts: ClaimFactView[];
   runs: ClaimRunView[];

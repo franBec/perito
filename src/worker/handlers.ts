@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AppServices } from "@/effect/runtime";
 import {
   checkDocuments,
+  draftClientEmail,
   extractClaimFacts,
   extractDocumentPages,
   extractPolicyClauses,
@@ -111,6 +112,21 @@ export const workerHandlers: JobHandlers<AppServices> = {
     }
 
     return checkDocuments({
+      claimId: parsed.data.claimId,
+      now: () => new Date(),
+    }).pipe(Effect.asVoid);
+  },
+
+  "draft-client-email": (job) => {
+    const parsed = claimIdPayloadSchema.safeParse(job.payload);
+
+    if (!parsed.success) {
+      return Effect.fail(
+        new InternalError({ message: "Invalid client email job payload" }),
+      );
+    }
+
+    return draftClientEmail({
       claimId: parsed.data.claimId,
       now: () => new Date(),
     }).pipe(Effect.asVoid);

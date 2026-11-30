@@ -10,7 +10,10 @@ import {
   type ChecklistCounts,
 } from "../../domain/checklist";
 import { ATLANTICA_AUTO_CHECKLIST } from "../../domain/checklists/atlantica-auto";
-import { ChecklistRepository } from "../ports/checklist-repository";
+import {
+  ChecklistRepository,
+  type ChecklistFollowUpJob,
+} from "../ports/checklist-repository";
 
 const CHECKABLE_STATES = ["MATCHED", "DOCS_CHECKED", "DOCS_PENDING"] as const;
 
@@ -65,6 +68,18 @@ export const checkDocuments = Effect.fn("checkDocuments")(
       ? "DOCS_PENDING"
       : "READY";
     const now = input.now();
+    const followUpJobs: ChecklistFollowUpJob[] =
+      targetState === "DOCS_PENDING" &&
+      summary.requiredMissingKeys.length > 0
+        ? [
+            {
+              id: randomUUID(),
+              step: "draft-client-email",
+              payload: { claimId: input.claimId },
+              idempotencyKey: `draft-client-email:${input.claimId}`,
+            },
+          ]
+        : [];
 
     const saved = yield* repository.saveChecklist({
       claimId: input.claimId,
@@ -79,6 +94,7 @@ export const checkDocuments = Effect.fn("checkDocuments")(
       })),
       targetState,
       now,
+      followUpJobs,
       event: {
         id: randomUUID(),
         type: "DOCUMENTS_CHECKED",

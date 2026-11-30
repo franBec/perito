@@ -5,6 +5,7 @@ import { Effect, Layer } from "effect";
 
 import {
   agentRuns,
+  approvals,
   caseEvents,
   checklistItems,
   claims,
@@ -14,6 +15,7 @@ import {
   extractions,
   jobs,
   llmCalls,
+  outbox,
   policies,
   policyClauses,
 } from "@/db/schema";
@@ -22,6 +24,7 @@ import type {
   ClaimChecklistItemView,
   ClaimChecklistView,
   ClaimDetail,
+  ClaimEmailView,
   ClaimFactView,
   ClaimPolicyClausesView,
   ClaimPolicyMatchView,
@@ -56,7 +59,8 @@ import {
   type PolicyMatchDetail,
   type PolicyMatchMethod,
 } from "../../domain/policy-match";
-import { ConflictError, DatabaseError } from "@/lib/errors";
+import { clientEmailPayloadSchema } from "../../domain/client-email";
+import { ConflictError, DatabaseError, NotFoundError } from "@/lib/errors";
 
 function toLlmCallStatus(status: string): "COMPLETED" | "FAILED" {
   return status === "COMPLETED" ? "COMPLETED" : "FAILED";
@@ -491,6 +495,111 @@ export const ClaimsRepositoryLive = Layer.effect(
               items: clauseItems,
             };
 
+            const [emailApprovalRow] = await db
+              .select({
+                id: approvals.id,
+                status: approvals.status,
+                payload: approvals.payload,
+                decidedBy: approvals.decidedBy,
+                decidedAt: approvals.decidedAt,
+                reason: approvals.reason,
+              })
+              .from(approvals)
+              .where(
+                and(
+                  eq(approvals.claimId, id),
+                  eq(approvals.type, "EMAIL_SEND"),
+                ),
+              )
+              .orderBy(desc(approvals.createdAt), desc(approvals.id))
+              .limit(1);
+
+            const [emailOutboxRow] =
+              emailApprovalRow === undefined
+                ? []
+                : await db
+                    .select({
+                      status: outbox.status,
+                      sentAt: outbox.sentAt,
+                      providerMessageId: outbox.providerMessageId,
+                    })
+                    .from(outbox)
+                    .where(eq(outbox.approvalId, emailApprovalRow.id))
+                    .limit(1);
+
+            const [emailSkipEvent] = await db
+              .select({ payload: caseEvents.payload })
+              .from(caseEvents)
+              .where(
+                and(
+                  eq(caseEvents.claimId, id),
+                  eq(caseEvents.type, "CLIENT_EMAIL_SKIPPED"),
+                ),
+              )
+              .orderBy(desc(caseEvents.createdAt), desc(caseEvents.id))
+              .limit(1);
+
+            const emailPayload =
+              emailApprovalRow === undefined
+                ? null
+                : clientEmailPayloadSchema.safeParse(
+                    emailApprovalRow.payload,
+                  );
+            const emailSkipReason =
+              emailSkipEvent?.payload.reason === "NO_MISSING_ITEMS" ||
+              emailSkipEvent?.payload.reason === "NO_RECIPIENT"
+                ? emailSkipEvent.payload.reason
+                : null;
+
+            const email: ClaimEmailView =
+              emailApprovalRow === undefined
+                ? {
+                    status: "NONE",
+                    approvalId: null,
+                    to: null,
+                    subject: null,
+                    body: null,
+                    missingItemKeys: [],
+                    decidedBy: null,
+                    decidedAt: null,
+                    reason: null,
+                    outbox: null,
+                    skippedReason: emailSkipReason,
+                  }
+                : {
+                    status: emailApprovalRow.status,
+                    approvalId: emailApprovalRow.id,
+                    to:
+                      emailPayload?.success === true
+                        ? emailPayload.data.to
+                        : null,
+                    subject:
+                      emailPayload?.success === true
+                        ? emailPayload.data.subject
+                        : null,
+                    body:
+                      emailPayload?.success === true
+                        ? emailPayload.data.body
+                        : null,
+                    missingItemKeys:
+                      emailPayload?.success === true
+                        ? emailPayload.data.missingItemKeys
+                        : [],
+                    decidedBy: emailApprovalRow.decidedBy,
+                    decidedAt: emailApprovalRow.decidedAt,
+                    reason: emailApprovalRow.reason,
+                    outbox:
+                      emailOutboxRow === undefined
+                        ? null
+                        : {
+                            status: emailOutboxRow.status,
+                            sentAt: emailOutboxRow.sentAt,
+                            providerMessageId:
+                              emailOutboxRow.providerMessageId,
+                          },
+                    skippedReason: null,
+                  };
+
             return {
               id: row.id,
               state: row.state,
@@ -501,6 +610,7 @@ export const ClaimsRepositoryLive = Layer.effect(
               policyMatch,
               policyClauses: clausesView,
               checklist,
+              email,
               documents: documentRows,
               facts,
               runs,
@@ -804,6 +914,143 @@ export const ClaimsRepositoryLive = Layer.effect(
             });
           },
           catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      loadForClientReply: (claimId: string) =>
+        Effect.tryPromise({
+          try: async () => {
+            const [claimRow] = await db
+              .select({ id: claims.id, state: claims.state })
+              .from(claims)
+              .where(eq(claims.id, claimId))
+              .limit(1);
+
+            if (!claimRow) {
+              return null;
+            }
+
+            const [friendlyStatement] = await db
+              .select({ id: documents.id })
+              .from(documents)
+              .where(
+                and(
+                  eq(documents.claimId, claimId),
+                  eq(documents.kind, "FRIENDLY_STATEMENT"),
+                ),
+              )
+              .limit(1);
+
+            return {
+              claim: claimRow,
+              hasFriendlyStatement: friendlyStatement !== undefined,
+            };
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      addReplyDocument: (input) =>
+        Effect.gen(function* () {
+          const result = yield* Effect.tryPromise({
+            try: () =>
+              db.transaction(async (tx) => {
+                const [claimRow] = await tx
+                  .select({ state: claims.state })
+                  .from(claims)
+                  .where(eq(claims.id, input.claimId))
+                  .for("update");
+
+                if (!claimRow) {
+                  return { kind: "not_found" } as const;
+                }
+
+                if (claimRow.state !== "DOCS_PENDING") {
+                  return {
+                    kind: "skip" as const,
+                    reason: "NOT_AWAITING_REPLY" as const,
+                  };
+                }
+
+                const [existing] = await tx
+                  .select({ id: documents.id })
+                  .from(documents)
+                  .where(
+                    and(
+                      eq(documents.claimId, input.claimId),
+                      eq(documents.kind, "FRIENDLY_STATEMENT"),
+                    ),
+                  )
+                  .limit(1);
+
+                if (existing !== undefined) {
+                  return {
+                    kind: "skip" as const,
+                    reason: "ALREADY_RECEIVED" as const,
+                  };
+                }
+
+                await tx.insert(documents).values({
+                  id: input.documentId,
+                  claimId: input.claimId,
+                  kind: "FRIENDLY_STATEMENT",
+                  filename: input.filename,
+                  mime: input.mime,
+                  sizeBytes: input.sizeBytes,
+                  storageKey: input.storageKey,
+                  createdAt: input.now,
+                });
+
+                await tx.insert(caseEvents).values({
+                  id: input.event.id,
+                  claimId: input.claimId,
+                  actor: input.event.actor,
+                  type: input.event.type,
+                  payload: input.event.payload,
+                  createdAt: input.event.createdAt,
+                });
+
+                if (input.jobs.length > 0) {
+                  await tx
+                    .insert(jobs)
+                    .values(
+                      input.jobs.map((job) => ({
+                        id: job.id,
+                        claimId: input.claimId,
+                        step: job.step,
+                        payload: job.payload,
+                        status: "PENDING" as const,
+                        attempts: 0,
+                        maxAttempts: 3,
+                        runAfter: input.now,
+                        idempotencyKey: job.idempotencyKey,
+                        createdAt: input.now,
+                        updatedAt: input.now,
+                      })),
+                    )
+                    .onConflictDoNothing({ target: jobs.idempotencyKey });
+                }
+
+                return { kind: "added" } as const;
+              }),
+            catch: (cause) => new DatabaseError({ cause }),
+          });
+
+          if (result.kind === "not_found") {
+            return yield* Effect.fail(
+              new NotFoundError({
+                resource: "Claim",
+                id: input.claimId,
+              }),
+            );
+          }
+
+          if (result.kind === "skip") {
+            return {
+              status: "SKIPPED" as const,
+              reason: result.reason,
+            };
+          }
+
+          return { status: "ADDED" as const };
         }),
 
       findDocumentText: (input) =>
