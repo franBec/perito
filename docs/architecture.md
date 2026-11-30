@@ -786,12 +786,60 @@ business transaction
   phone and plate, plus a secret-key denylist. Prompt and response text are
   never rendered or exported.
 
+## Evals
+
+The eval suite proves the agent works beyond the demo packet. It runs the real
+pipeline against 18 synthetic claims and stores the result for `/evals`.
+
+```text
+scripts/run-evals.ts
+  -> build deterministic fixtures from EVAL_CASES
+  -> eval_runs (RUNNING)
+  -> createClaimFromPacket({ isEval: true })
+  -> runWorkerOnce + workerHandlers (real jobs, retries, dead-letter)
+  -> loadSnapshot
+  -> scoreEvalCase (pure domain)
+  -> eval_cases + eval_results (one transaction per case)
+  -> aggregateEvalMetrics
+  -> eval_runs (COMPLETED)
+  -> delete older eval claims and uploads
+```
+
+- `src/features/evals/domain` owns the dataset, scoring and metrics. It is pure
+  and unit-tested.
+- `src/features/evals/application` owns the read use case, DTOs and the
+  `EvalRepository` port.
+- `src/features/evals/adapters/persistence` owns the Drizzle queries.
+- `scripts/run-evals.ts` is the composition point for the real claims and jobs
+  use cases. It uses `runWorkerOnce` and `workerHandlers`, like the worker
+  smoke. No queue API change.
+- `claims.is_eval` hides eval claims from `listSummaries`. `findDetailById`
+  still returns them and the detail page shows an `Eval case` badge.
+- `eval_cases.claim_id` links a case to its claim. There is no
+  `claims.eval_run_id`; the link avoids a circular schema dependency.
+- `eval_cases` is the per-case summary. `eval_results` is one row per
+  assertion. There is no `tool_calls` table.
+- The runner creates one case at a time and drains the queue. It never calls an
+  approval action. The pipeline stops at `DOCS_PENDING`, `NEEDS_HUMAN`,
+  `COVERAGE_CHECKED` or `FORM_FILLED`.
+- Fixture facts support all nine fields through explicit labels:
+  `NIF:`, `Data do sinistro:`, `Local do sinistro:` and `Opositor:`. The demo
+  packet uses different labels, so its extraction is unchanged.
+- `pnpm eval:mock` is the CI mode: fixture LLM, mock gateways, no network, test
+  database only. `pnpm eval` is the manual live mode.
+- Fixture cost is zero. `/evals` labels the run mode.
+- Only the latest run keeps its claims and uploads. Older runs keep metrics and
+  assertions with `claim_id` null. The last 10 runs are kept.
+- Mock evals do not measure prompt quality. A prompt snapshot test pins the
+  system prompts; the live eval measures the delta.
+
 ## Tests
 
 - `pnpm test:unit`: pure domain logic, adapter mapping, retry classification.
 - `pnpm test:arch`: dependency-cruiser plus policy tests.
-- `pnpm test:worker`: real-DB worker smoke on `perito_e2e`, including the audit chain tamper and tail-deletion cases.
-- `pnpm test:bdd`: Playwright + playwright-bdd against Next.js and Postgres. `@flow:timeline` covers the timeline, audit badge/page and trace JSON.
+- `pnpm test:worker`: real-DB worker smoke on `perito_e2e`, including the audit chain tamper and tail-deletion cases and eval claim isolation.
+- `pnpm eval:mock`: real-DB eval suite on `perito_e2e`, fixture LLM, no network.
+- `pnpm test:bdd`: Playwright + playwright-bdd against Next.js and Postgres. `@flow:timeline` covers the timeline, audit badge/page and trace JSON. `@flow:evals` covers the eval dashboard and claim isolation.
 - `pnpm verify`: format check, lint, typecheck, arch, unit.
 - `pnpm format`: prettier over the repo. `src/components/ui` and `.opencode`
   are ignored, so generated and agent files keep their own style.

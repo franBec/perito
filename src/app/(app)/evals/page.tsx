@@ -1,23 +1,21 @@
-import { FlaskConicalIcon } from "lucide-react";
+import { getLatestEvalRun } from "@/features/evals";
+import { EvalDashboard } from "@/features/evals/ui/eval-dashboard";
+import { runQuery } from "@/lib/query";
 
-import { PagePlaceholder } from "@/components/page-placeholder";
+export default async function EvalsPage() {
+  const run = await runQuery(getLatestEvalRun());
 
-export default function EvalsPage() {
   return (
-    <div className="space-y-6">
-      <div className="px-4 lg:px-6">
+    <div className="space-y-6 px-4 lg:px-6">
+      <div>
         <h2 className="font-heading text-2xl font-medium tracking-tight">
           Evals
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Synthetic cases, regression metrics and trace comparisons.
+          Synthetic cases, regression metrics and per-case failure reasons.
         </p>
       </div>
-      <PagePlaceholder
-        icon={FlaskConicalIcon}
-        title="No eval run yet"
-        description="The suite will cover clean claims, missing documents, injuries, policy mismatches, exclusions and prompt injection."
-      />
+      <EvalDashboard run={run} />
     </div>
   );
 }

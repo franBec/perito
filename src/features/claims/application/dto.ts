@@ -236,6 +236,7 @@ export type ClaimDetail = {
   state: ClaimState;
   stateLabel: string;
   summary: string | null;
+  isEval: boolean;
   client: ClaimDetailClient | null;
   policy: ClaimDetailPolicy | null;
   policyMatch: ClaimPolicyMatchView;

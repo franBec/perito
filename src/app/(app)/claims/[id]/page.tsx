@@ -369,6 +369,11 @@ export default async function ClaimDetailPage({
           <Badge data-testid="claim-state" variant="secondary">
             {claim.stateLabel}
           </Badge>
+          {claim.isEval ? (
+            <Badge data-testid="claim-eval-badge" variant="outline">
+              Eval case
+            </Badge>
+          ) : null}
           <AuditBadge claimId={claim.id} audit={audit} />
           <Link
             href={`/claims/${claim.id}/timeline`}

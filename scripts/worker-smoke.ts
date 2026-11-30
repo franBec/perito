@@ -61,7 +61,9 @@ const {
   approveSubmission,
   createClaimFromPacket,
   getClaimAudit,
+  getClaimDetail,
   getClaimFormFile,
+  listClaims,
   rejectClientEmail,
   rejectSubmission,
   requestSubmissionApproval,
@@ -1007,7 +1009,10 @@ async function completePacketMovesChecklistToCoverageChecked() {
   );
 }
 
-async function createDemoClaimForSmoke(emailSubject: string): Promise<string> {
+async function createDemoClaimForSmoke(
+  emailSubject: string,
+  options: { isEval?: boolean } = {},
+): Promise<string> {
   const directory = path.resolve("assets", "demo-packet");
   const packet = [
     { filename: "policy.pdf", kind: "POLICY" as const },
@@ -1030,6 +1035,7 @@ async function createDemoClaimForSmoke(emailSubject: string): Promise<string> {
       limits: { maxFileBytes: 1024 * 1024, maxTotalBytes: 4 * 1024 * 1024 },
       actor: "smoke",
       now: new Date(),
+      isEval: options.isEval,
     }),
   );
 
@@ -2664,6 +2670,26 @@ async function submissionRejectWritesNoRow() {
   );
 }
 
+async function evalClaimIsHiddenFromTheClaimsList() {
+  const claimId = await createDemoClaimForSmoke("Smoke eval claim", {
+    isEval: true,
+  });
+
+  const summaries = await runEffect(listClaims());
+
+  assert(
+    !summaries.some((summary) => summary.id === claimId),
+    "the eval claim leaked into the claims list",
+  );
+
+  const detail = await runEffect(getClaimDetail(claimId));
+
+  assert(detail !== null, "the eval claim detail is missing");
+  assert(detail.isEval === true, "the eval claim detail lost isEval");
+
+  await db.delete(jobs).where(eq(jobs.claimId, claimId));
+}
+
 const cases: readonly [string, () => Promise<void>][] = [
   [
     "broken PDF dead-letters and the worker survives",
@@ -2704,6 +2730,10 @@ const cases: readonly [string, () => Promise<void>][] = [
   ],
   ["claim form fill is idempotent", claimFormFillIsIdempotent],
   ["claim form file is claim scoped", claimFormFileIsClaimScoped],
+  [
+    "eval claims stay out of the claims list but keep drill-down",
+    evalClaimIsHiddenFromTheClaimsList,
+  ],
   ["coverage escalates on an injury", coverageEscalatesOnInjury],
   ["coverage escalates on an exclusion match", coverageEscalatesOnExclusion],
   [

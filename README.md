@@ -51,11 +51,12 @@ Claim intake, PDF text extraction, citation-backed fact extraction, policy match
 - Advisor input on the form card for the missing fields; the claim only reaches `FORM_FILLED` once every required field is present.
 - Submission through the mock Atlântica gateway: a `CLAIM_SUBMIT` approval gate, one receipt per claim, worker retry on a forced 503 with the same idempotency key, a non-retryable 400 that hands the claim to a human, and a receipt card with the gateway, timestamp, reference and attempt count.
 - Case timeline, per-run trace page and metadata-only trace JSON. Every claim has a SHA-256 `case_events` chain with a tail anchor, an audit badge and an authenticated audit page/route.
-- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email, the coverage pre-check, the claim form fill, the submission and the timeline/audit/trace flow.
+- Synthetic eval suite: 18 cases through the real pipeline, `eval_runs`/`eval_cases`/`eval_results`, field accuracy, checklist F1, escalation precision/recall, pass rate, latency and cost, with the latest run on `/evals`.
+- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email, the coverage pre-check, the claim form fill, the submission, the timeline/audit/trace flow and the eval dashboard.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, PT-PT client communications.
 
-Next: evals and the handover queue.
+Next: handover queue and demo controls.
 
 ## Tech stack
 
@@ -108,8 +109,12 @@ pnpm test:unit
 pnpm test:arch
 pnpm test:bdd     # Playwright BDD on port 3100
 pnpm test:bdd:prod # production smoke against PW_BASE_URL
+pnpm test:worker  # real-DB worker smoke
+pnpm evals:build  # regenerate eval fixtures and ground truth
+pnpm eval:mock    # fixture eval suite, no network
+pnpm eval         # live OpenRouter eval, manual
 pnpm verify       # format + lint + typegen + typecheck + arch + unit
-pnpm verify:full  # verify + build + test DB reset + BDD
+pnpm verify:full  # verify + build + test DB reset + worker smoke + eval + BDD
 pnpm db:up        # start local Postgres on :5433
 pnpm db:down      # stop local Postgres
 pnpm db:generate  # generate Drizzle migration
@@ -180,11 +185,11 @@ Implemented domain tables:
 - `form_fields`, `submissions`
 - `case_events` with `seq`, `prev_hash`, `hash` and `hash_version`
 - `agent_runs`, `agent_steps`, `llm_calls`, `jobs`
+- `eval_runs`, `eval_cases`, `eval_results`
 
 Planned domain tables:
 
 - `memories`
-- `eval_runs`, `eval_cases`, `eval_results`
 
 The roadmap's `tool_calls` is stale: deterministic steps are `agent_steps`. Add `tool_calls` only when a real LLM tool boundary exists.
 
@@ -209,17 +214,32 @@ Both are mock-first so the demo is safe:
 
 ## Evaluations
 
-Planned synthetic suite:
+The eval suite runs 18 synthetic claims through the real worker pipeline. It
+covers:
 
-- Clean auto claims
-- Missing documents
-- Injury escalation
-- Policy mismatch
-- Coverage exclusion
-- Prompt injection inside a document
-- Unsupported claim type
+- 6 clean auto claims
+- 3 missing-document claims
+- 2 injury escalations
+- 2 policy mismatches
+- 2 exclusion matches
+- 1 prompt injection inside a document
+- 1 unsupported claim type
+- 1 broken PDF
 
-Metrics: field accuracy, checklist F1, escalation precision/recall, end-to-end pass rate, latency and cost.
+Metrics: field accuracy, checklist F1, escalation precision/recall, end-to-end
+pass rate, average latency and average cost. The latest run renders on `/evals`
+with a per-case table and failure reasons.
+
+```bash
+pnpm evals:build  # deterministic fixtures + committed ground truth
+pnpm eval:mock    # fixture LLM, test database, no network
+pnpm eval         # live OpenRouter, manual
+```
+
+`pnpm eval:mock` runs in CI before BDD. `pnpm eval` is manual because it costs
+money. Fixture cost is zero and the page labels the mode. The dataset, scoring
+formulas, retention and prompt-regression guard are documented in
+[`docs/evals.md`](docs/evals.md).
 
 ## Deployment
 

@@ -68,7 +68,11 @@ export { saveClaimFormInputs } from "./application/use-cases/save-claim-form-inp
 export { simulateClientReply } from "./application/use-cases/simulate-client-reply";
 export { submitClaim } from "./application/use-cases/submit-claim";
 export { transitionClaim } from "./application/use-cases/transition-claim";
+export { CLAIM_FACTS_PROMPT_VERSION } from "./application/claim-facts-prompt";
+export { COVERAGE_PROMPT_VERSION } from "./application/coverage-prompt";
+export { POLICY_CLAUSES_PROMPT_VERSION } from "./application/policy-clauses-prompt";
 export type { ClaimState } from "./domain/claim";
+export type { ClaimType } from "./domain/claim";
 export {
   APPROVAL_STATUSES,
   OUTBOX_STATUSES,
@@ -97,6 +101,7 @@ export {
   type AgentRunKind,
 } from "./domain/agent-trace";
 export { claimFactsSchema } from "./domain/claim-facts";
+export { CLAIM_FACT_FIELDS } from "./domain/claim-facts";
 export type { ClaimFactField, ClaimFacts } from "./domain/claim-facts";
 export {
   CLAIM_FORM_FIELD_KEYS,

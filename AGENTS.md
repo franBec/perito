@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission through the mock insurer gateway works: a `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on 503, terminal 400 to `NEEDS_HUMAN`, and a receipt card. The case timeline, per-run trace viewer, metadata-only trace JSON and per-claim hash-chained case events work. The worker is local-only until Slice 16 adds the Compose service.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission through the mock insurer gateway works: a `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on 503, terminal 400 to `NEEDS_HUMAN`, and a receipt card. The case timeline, per-run trace viewer, metadata-only trace JSON and per-claim hash-chained case events work. The eval suite runs 18 synthetic claims through the real pipeline, stores `eval_runs`/`eval_cases`/`eval_results`, and renders the latest run on `/evals`; `pnpm eval:mock` is the CI mode and `pnpm eval` is the manual live mode. The worker is local-only until Slice 16 adds the Compose service.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -53,6 +53,9 @@ pnpm test:bdd
 pnpm test:bdd:smoke
 pnpm test:bdd:prod
 pnpm test:worker       # real-DB queue/worker smoke
+pnpm evals:build       # regenerate eval fixtures + ground truth
+pnpm eval              # live OpenRouter eval, manual
+pnpm eval:mock         # fixture eval suite, CI
 pnpm verify            # format + lint + typegen + typecheck + arch + unit
 pnpm verify:full       # verify + build + test DB reset + worker smoke + BDD
 pnpm worker            # local worker process
@@ -317,6 +320,23 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - Deterministic steps write no `agent_runs` row. There is no `tool_calls` table; `agent_steps` is the step/tool record for a model run. Do not add a `SUBMISSION` run to make the 503 appear in a trace; the timeline carries submission attempts and retries.
 - The seeded claim now gets its `CLAIM_RECEIVED` event from `scripts/seed.ts` through `appendCaseEvents`, so it has a verified chain. `scripts/demo-claim.sql` must not insert case events directly.
 
+## Evals notes
+
+- Dataset source: `src/features/evals/domain/dataset.ts` (`EVAL_DATASET_VERSION = "evals/v1"`, 18 cases). `pnpm evals:build` writes deterministic fixtures to `assets/evals/fixtures/` (gitignored) and the committed `assets/evals/ground-truth.json`.
+- Runner: `scripts/run-evals.ts`. It uses `createClaimFromPacket`, `runWorkerOnce` and `workerHandlers`, one case at a time. No queue API change.
+- `claims.is_eval` hides eval claims from `/claims`. `/claims/[id]` still works and shows an `Eval case` badge. `eval_cases.claim_id` links a case to its claim.
+- `eval_cases` is the per-case summary. `eval_results` is one row per assertion. There is no `tool_calls` table.
+- The runner drains the global queue. Run it with no other worker on the same database. CI has no worker during the eval step.
+- The pipeline stops naturally at `DOCS_PENDING`, `NEEDS_HUMAN`, `COVERAGE_CHECKED` or `FORM_FILLED`. The runner never calls an approval action.
+- `pnpm eval:mock` is fixture mode, test database only, no network. `pnpm eval` is live, manual, localhost only unless `EVAL_ALLOW_REMOTE=1`, and refuses to run in CI.
+- Fixture facts support all nine fields via `NIF:`, `Data do sinistro:`, `Local do sinistro:` and `Opositor:`. The demo packet uses different labels; do not rename the eval labels to `Data:`/`Local:` or the demo form test breaks.
+- Fixture cost is zero. `/evals` labels the run mode. Do not compare fixture cost to live cost.
+- Mock evals do not measure prompt quality. `prompt-versions.test.ts` pins the three system prompts. A prompt change fails CI until the version and hash are updated; use the live eval for the metric delta.
+- Only the latest run keeps its claims and uploads. The next run deletes older eval claims and `uploads/{claimId}`. The last 10 runs keep metrics and assertions with `claim_id` null.
+- `pnpm test:bdd` includes `@flow:evals`, which reads the latest run. Run `pnpm eval:mock` first locally. CI and `pnpm verify:full` do it for you.
+- The eval page is the latest run only. History is stored but there is no run selector yet.
+- The eval runner closes the Postgres client in `finally`; without it the process hangs after the summary.
+
 ## Effect notes
 
 - Effect 4 uses `Context.Service`, not `Context.Tag`.
@@ -360,9 +380,9 @@ A second seeded case escalates on injury.
 
 ## Data model
 
-Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `form_fields`, `submissions`, `agent_runs`, `agent_steps`, `llm_calls`.
+Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `form_fields`, `submissions`, `agent_runs`, `agent_steps`, `llm_calls`, `eval_runs`, `eval_cases`, `eval_results`.
 
-Planned domain tables: `memories`, `eval_runs`, `eval_cases`, `eval_results`. The roadmap's `tool_calls` is stale: deterministic steps are `agent_steps`; add `tool_calls` only when a real LLM tool boundary exists.
+Planned domain tables: `memories`. The roadmap's `tool_calls` is stale: deterministic steps are `agent_steps`; add `tool_calls` only when a real LLM tool boundary exists.
 
 Keep auth tables separate from domain tables. Link domain data to `user.id` from Better Auth when needed.
 
@@ -389,11 +409,14 @@ GitHub secrets: `COOLIFY_HOST`, `COOLIFY_DEPLOY_UUID`, `COOLIFY_API_TOKEN`,
 
 - `pnpm test:unit` — pure domain logic, adapter mapping, retry classification.
 - `pnpm test:arch` — dependency-cruiser plus policy tests in `tests/policy`.
+- `pnpm test:worker` — real-DB worker smoke, including eval claim isolation.
+- `pnpm eval:mock` — real-DB eval suite, fixture LLM, no network.
 - `pnpm test:bdd` — Playwright + `playwright-bdd` against Next.js and Postgres.
 - `pnpm verify` — format check, lint, typecheck, arch, unit.
 - Prettier formats the repo. `src/components/ui` and `.opencode` are ignored.
 - No service tests with mocked repositories. BDD covers use cases through the real database.
 - BDD features live in `e2e/features`, steps in `e2e/steps`. Tag flows with `@flow:<name>` and critical scenarios with `@smoke`.
+- `@flow:evals` reads the latest eval run. Run `pnpm eval:mock` before `pnpm test:bdd` locally; CI and `pnpm verify:full` do it automatically.
 - `e2e/global-setup.ts` starts a worker for the browser suite against `DATABASE_URL_TEST ?? DATABASE_URL`. It skips when `PW_BASE_URL` is set. Do not add the worker as a second `webServer`; it has no readiness URL.
 - E2E runs on port `3100` against `perito_e2e`, never the dev database.
 - `scripts/db-test-reset.ts` refuses a database name that does not end in `_test` or `_e2e`.
@@ -531,3 +554,12 @@ Full process: `docs/pr-workflow.md`.
 - The production image runs migrations and the demo seed. `scripts/migrate.mjs` and `scripts/seed.mjs` need their own runtime deps; the Dockerfile copies a small `scripts/node_modules` from the `tools` stage.
 - `POSTGRES_PASSWORD` must be URL-safe (use hex). It is interpolated into `DATABASE_URL`.
 - Coolify auto-deploy stays off. GitHub Actions is the only deploy trigger.
+- The eval runner drains the global queue. Do not run `pnpm eval:mock` while another worker polls the same database; the worker can steal a case job and the per-case drain times out.
+- The eval runner must close the Postgres client in `finally`. Without it the process prints the summary and hangs.
+- `pnpm eval:mock` requires a database name ending `_test` or `_e2e`. `pnpm eval` is localhost-only unless `EVAL_ALLOW_REMOTE=1` and refuses to run in CI.
+- Do not put the prompt-injection text in the eval email subject. Put it in `Descrição:` so the deterministic detector sees the extracted description and the test proves the model was not called.
+- Do not change the eval fixture labels to `Data:`/`Local:`/`Nome:`. The demo packet uses those and the form-fill worker smoke expects `eventDateTime` and `eventPlace` to stay null.
+- Do not score a null ground-truth field as “skip”. A null expected value must fail on a non-null actual, or a hallucinating extractor passes.
+- Fixture cost is zero by design. Keep the `/evals` mode badge; do not present a fixture cost as a live cost.
+- The eval BDD scenario depends on a completed run. CI and `pnpm verify:full` run `pnpm eval:mock` first; a local `pnpm test:bdd` without it fails with a setup message.
+- Only the latest eval run keeps claims and uploads. Do not link an old run's case to a claim after cleanup; `eval_cases.claim_id` is null by design.

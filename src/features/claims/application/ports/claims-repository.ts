@@ -158,7 +158,8 @@ export interface ClaimsRepositoryShape {
   createWithDocuments(input: {
     claim: {
       id: string;
-      claimType: Extract<ClaimType, "AUTO_COLLISION">;
+      claimType: ClaimType;
+      isEval: boolean;
       summary: string;
       now: Date;
     };

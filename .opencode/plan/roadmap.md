@@ -67,14 +67,16 @@ Done:
 - BDD flow `@flow:submission`; worker smoke covers the approval gate, the 503 retry, the duplicate job, the 400, the missing form and the rejection.
 - Case timeline, per-run trace page and metadata-only trace JSON, with a per-claim SHA-256 `case_events` chain, a tail anchor, an audit badge, an audit page/route and `pnpm audit:chain`.
 - BDD flow `@flow:timeline`; worker smoke covers the chain, payload tampering and tail deletion.
+- Synthetic eval suite: 18 cases through the real pipeline, `eval_runs`/`eval_cases`/`eval_results`, field accuracy, checklist F1, escalation precision/recall, pass rate, latency and cost, with the latest run on `/evals`.
+- BDD flow `@flow:evals`; `pnpm eval:mock` runs in CI and worker smoke covers eval claim isolation.
 
 Not done:
 
-- Evals and the handover queue.
+- The handover queue.
 - Live Coolify deployment verification and submission video.
 - Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 13 — Evals dataset, runner, metrics, dashboard**.
+Next: **Slice 14 — Handover queue and adversarial cases**.
 
 ## Locked decisions
 
@@ -149,13 +151,12 @@ Rules:
 
 Auth tables already exist: `user`, `session`, `account`, `verification`.
 
-Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `form_fields`, `submissions`, `agent_runs`, `agent_steps`, `llm_calls`.
+Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `form_fields`, `submissions`, `agent_runs`, `agent_steps`, `llm_calls`, `eval_runs`, `eval_cases`, `eval_results`.
 
 Domain tables to add:
 
 - `tool_calls` — stale. Deterministic steps are `agent_steps`. Add `tool_calls` only when a real LLM tool boundary exists.
 - `memories` — scope, key, value, source (P1)
-- `eval_runs`, `eval_cases`, `eval_results` — latest suite and per-case results
 
 Keep auth tables separate. Link domain rows to `user.id` only when needed.
 
@@ -175,7 +176,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 10 — Claim form template and fill with provenance
 - [x] Slice 11 — Submission, idempotency, forced retry, receipt
 - [x] Slice 12 — Case timeline, trace viewer, audit chain
-- [ ] Slice 13 — Evals dataset, runner, metrics, dashboard
+- [x] Slice 13 — Evals dataset, runner, metrics, dashboard
 - [ ] Slice 14 — Handover queue and adversarial cases
 - [ ] Slice 15 — Demo reset and demo controls
 - [ ] Slice 16 — Deploy, video, submission
@@ -519,6 +520,8 @@ Acceptance met: `pnpm verify`, `pnpm test:worker` (27/27), `pnpm test:bdd` and `
 
 ### Slice 13 — Evals dataset, runner, metrics, dashboard
 
+Status: done. Migration `drizzle/0013_adorable_selene.sql`.
+
 Goal: prove the agent works beyond one demo case.
 
 Build:
@@ -554,6 +557,8 @@ Acceptance:
 - Metrics render in `/evals`.
 - CI passes without network.
 - A known regression can be demonstrated by changing a prompt.
+
+Acceptance met: `pnpm verify`, `pnpm test:worker` (28/28), `pnpm eval:mock` (18/18) and `pnpm test:bdd` (`@flow:evals`) pass. `EVAL_CASES` has 18 cases across the eight categories; the runner uses `createClaimFromPacket`, `runWorkerOnce` and `workerHandlers`, one case at a time. `claims.is_eval` hides eval claims from `/claims` while `/claims/[id]` keeps drill-down. `eval_runs`, `eval_cases` and `eval_results` store the run, per-case summary and per-assertion detail. Fixture facts now read `NIF:`, `Data do sinistro:`, `Local do sinistro:` and `Opositor:`; the demo packet is unchanged. The prompt-injection case ends `NEEDS_HUMAN` with `PROMPT_INJECTION`, no coverage assessment and zero coverage calls. The prompt snapshot test pins the three system prompts; a prompt change fails CI, and the live eval measures the delta. CI runs `pnpm eval:mock` before the build and BDD. Only the latest run keeps claims and uploads; the last 10 runs keep metrics.
 
 ### Slice 14 — Handover queue and adversarial cases
 
@@ -626,20 +631,33 @@ Acceptance:
 
 ## Evals strategy
 
+Implemented:
+
+- `src/features/evals/domain/dataset.ts` — 18 cases and ground truth, `evals/v1`.
+- `scripts/build-evals.ts` — deterministic fixtures plus committed ground truth JSON.
+- `scripts/run-evals.ts` — real pipeline via `createClaimFromPacket`, `runWorkerOnce` and `workerHandlers`.
+- `eval_runs`, `eval_cases`, `eval_results` — run summary, case summary and per-assertion detail.
+- `/evals` — latest run, metrics, per-case table, failure reasons and assertion details.
+- `pnpm eval:mock` — fixture mode, no network, CI. `pnpm eval` — live OpenRouter, manual.
+- `@flow:evals` BDD, `pnpm test:worker` eval claim isolation, prompt snapshot test.
+- Full details in `docs/evals.md`.
+
 Layers:
 
-1. **Unit** — pure functions: checklist, state transitions, citation validation, redaction, PDF fill, idempotency.
-2. **Integration** — pipeline with fake `Llm` and mock gateways, real Postgres test schema.
-3. **E2E** — Playwright golden path against a seeded demo DB.
-4. **LLM eval** — real OpenRouter run over synthetic fixtures, manual/CI-optional.
+1. **Unit** — pure functions: checklist, state transitions, citation validation, redaction, PDF fill, idempotency, eval scoring and metrics.
+2. **Integration** — pipeline with fake `Llm` and mock gateways, real Postgres test schema, the eval suite.
+3. **E2E** — Playwright golden path against a seeded demo DB, including `/evals`.
+4. **LLM eval** — real OpenRouter run over the same fixtures, manual.
 5. **CI** — lint, typecheck, unit, integration, mock evals. No network, no API key.
 
 Rules:
 
 - Every eval case has ground truth.
-- Store prompt version with each run.
-- A prompt change must include an eval delta.
+- Store prompt versions and dataset version with each run.
+- A prompt change must include an eval delta. The mock suite cannot measure prompt quality; the prompt snapshot test fails CI and the live run measures the delta.
 - Do not tune only for the demo packet.
+- Only the latest run keeps claims and uploads. Older runs keep metrics and assertions with `claim_id` null.
+- Fixture cost is zero; the page labels the mode.
 
 ## Demo script
 
@@ -703,6 +721,9 @@ pnpm lint
 pnpm typecheck
 pnpm test
 pnpm test:worker
+pnpm evals:build
+pnpm eval
+pnpm eval:mock
 pnpm worker
 pnpm worker:dev
 pnpm job:enqueue
@@ -718,8 +739,6 @@ pnpm auth:generate
 Add later:
 
 ```bash
-pnpm eval
-pnpm eval:mock
 pnpm test:e2e
 ```
 
