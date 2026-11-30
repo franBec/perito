@@ -99,6 +99,8 @@ pnpm dev          # Next.js dev server
 pnpm build        # production build
 pnpm start        # production server
 pnpm lint         # ESLint
+pnpm format       # prettier --write
+pnpm format:check # prettier --check
 pnpm typegen      # generate Next route types
 pnpm typecheck    # tsc --noEmit
 pnpm test         # unit + architecture policy
@@ -106,7 +108,7 @@ pnpm test:unit
 pnpm test:arch
 pnpm test:bdd     # Playwright BDD on port 3100
 pnpm test:bdd:prod # production smoke against PW_BASE_URL
-pnpm verify       # lint + typegen + typecheck + arch + unit
+pnpm verify       # format + lint + typegen + typecheck + arch + unit
 pnpm verify:full  # verify + build + test DB reset + BDD
 pnpm db:up        # start local Postgres on :5433
 pnpm db:down      # stop local Postgres

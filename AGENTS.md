@@ -42,6 +42,8 @@ pnpm dev
 pnpm build
 pnpm start
 pnpm lint
+pnpm format           # prettier --write
+pnpm format:check     # prettier --check, first step of verify
 pnpm typegen
 pnpm typecheck
 pnpm test              # unit + architecture policy
@@ -51,7 +53,7 @@ pnpm test:bdd
 pnpm test:bdd:smoke
 pnpm test:bdd:prod
 pnpm test:worker       # real-DB queue/worker smoke
-pnpm verify            # lint + typegen + typecheck + arch + unit
+pnpm verify            # format + lint + typegen + typecheck + arch + unit
 pnpm verify:full       # verify + build + test DB reset + worker smoke + BDD
 pnpm worker            # local worker process
 pnpm worker:dev        # local worker with watch
@@ -388,7 +390,8 @@ GitHub secrets: `COOLIFY_HOST`, `COOLIFY_DEPLOY_UUID`, `COOLIFY_API_TOKEN`,
 - `pnpm test:unit` — pure domain logic, adapter mapping, retry classification.
 - `pnpm test:arch` — dependency-cruiser plus policy tests in `tests/policy`.
 - `pnpm test:bdd` — Playwright + `playwright-bdd` against Next.js and Postgres.
-- `pnpm verify` — lint, typecheck, arch, unit.
+- `pnpm verify` — format check, lint, typecheck, arch, unit.
+- Prettier formats the repo. `src/components/ui` and `.opencode` are ignored.
 - No service tests with mocked repositories. BDD covers use cases through the real database.
 - BDD features live in `e2e/features`, steps in `e2e/steps`. Tag flows with `@flow:<name>` and critical scenarios with `@smoke`.
 - `e2e/global-setup.ts` starts a worker for the browser suite against `DATABASE_URL_TEST ?? DATABASE_URL`. It skips when `PW_BASE_URL` is set. Do not add the worker as a second `webServer`; it has no readiness URL.
