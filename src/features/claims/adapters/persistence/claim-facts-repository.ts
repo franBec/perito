@@ -10,6 +10,7 @@ import {
   clients,
   documentPages,
   documents,
+  escalations,
   extractions,
   jobs,
   llmCalls,
@@ -295,6 +296,44 @@ export const ClaimFactsRepositoryLive = Layer.effect(
                     createdAt: input.event.createdAt,
                   },
                 ]);
+
+                if (input.targetState === "NEEDS_HUMAN") {
+                  const lowConfidence = Array.isArray(
+                    input.event.payload.lowConfidenceFields,
+                  )
+                    ? (input.event.payload.lowConfidenceFields as string[])
+                    : [];
+                  const missing = Array.isArray(
+                    input.event.payload.missingRequiredFields,
+                  )
+                    ? (input.event.payload.missingRequiredFields as string[])
+                    : [];
+                  const reason =
+                    input.event.type === "CLAIM_FACTS_FAILED"
+                      ? "CLAIM_FACTS_FAILED"
+                      : "CLAIM_FACTS_LOW_CONFIDENCE";
+                  const detail =
+                    input.event.type === "CLAIM_FACTS_FAILED"
+                      ? "Fact extraction did not produce usable facts."
+                      : missing.length > 0
+                        ? `Missing required fields: ${missing.join(", ")}.`
+                        : `Low confidence on: ${lowConfidence.join(", ")}.`;
+
+                  await tx
+                    .insert(escalations)
+                    .values({
+                      id: randomUUID(),
+                      claimId: input.claimId,
+                      runId: input.run.id,
+                      reason,
+                      detail,
+                      status: "OPEN",
+                      assignedTo: null,
+                      createdAt: input.now,
+                      updatedAt: input.now,
+                    })
+                    .onConflictDoNothing();
+                }
 
                 if (input.followUpJobs.length > 0) {
                   await tx

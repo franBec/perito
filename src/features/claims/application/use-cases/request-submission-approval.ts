@@ -16,7 +16,7 @@ export type RequestSubmissionApprovalResult =
   | { status: "REQUESTED"; approvalId: string }
   | {
       status: "SKIPPED";
-      reason: "NOT_READY" | "ALREADY_REQUESTED" | "ALREADY_DECIDED";
+      reason: "NOT_READY" | "ALREADY_REQUESTED";
     };
 
 /**
@@ -57,13 +57,9 @@ export const requestSubmissionApproval = Effect.fn("requestSubmissionApproval")(
     }
 
     if (loaded.existingApproval !== null) {
-      return {
-        status: "SKIPPED",
-        reason:
-          loaded.existingApproval.status === "PENDING"
-            ? "ALREADY_REQUESTED"
-            : "ALREADY_DECIDED",
-      } as const;
+      if (loaded.existingApproval.status === "PENDING") {
+        return { status: "SKIPPED", reason: "ALREADY_REQUESTED" } as const;
+      }
     }
 
     const bytes = yield* storage.read(loaded.formDocument.storageKey);
@@ -77,11 +73,15 @@ export const requestSubmissionApproval = Effect.fn("requestSubmissionApproval")(
     });
 
     const approvalId = randomUUID();
+    const approvalKey =
+      loaded.approvalCount === 0
+        ? `${CLAIM_SUBMIT_APPROVAL_KEY_PREFIX}:${input.claimId}`
+        : `${CLAIM_SUBMIT_APPROVAL_KEY_PREFIX}:${input.claimId}:${loaded.approvalCount}`;
     const created = yield* repository.createSubmissionApproval({
       claimId: input.claimId,
       approvalId,
       payload,
-      idempotencyKey: `${CLAIM_SUBMIT_APPROVAL_KEY_PREFIX}:${input.claimId}`,
+      idempotencyKey: approvalKey,
       actor: input.actor,
       now: input.now,
       event: {
@@ -93,6 +93,7 @@ export const requestSubmissionApproval = Effect.fn("requestSubmissionApproval")(
           sha256: payload.sha256,
           templateVersion: payload.templateVersion,
           fieldCount: payload.fieldCount,
+          attempt: loaded.approvalCount + 1,
         },
         createdAt: input.now,
       },

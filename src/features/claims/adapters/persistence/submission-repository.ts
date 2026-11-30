@@ -7,6 +7,7 @@ import {
   approvals,
   claims,
   documents,
+  escalations,
   formFields,
   jobs,
   policies,
@@ -25,7 +26,10 @@ import {
   type SubmissionRepositoryShape,
 } from "../../application/ports/submission-repository";
 import type { ApprovalStatus } from "../../domain/approval";
-import { CLAIM_SUBMIT_APPROVAL_TYPE } from "../../domain/claim-submission";
+import {
+  CLAIM_SUBMIT_APPROVAL_TYPE,
+  submissionFailureReasonLabel,
+} from "../../domain/claim-submission";
 import { appendCaseEvents } from "./case-event-log";
 
 function toDecision(status: ApprovalStatus): "APPROVED" | "REJECTED" | null {
@@ -101,12 +105,23 @@ export const SubmissionRepositoryLive = Layer.effect(
               .orderBy(desc(approvals.createdAt), desc(approvals.id))
               .limit(1);
 
+            const [approvalCountRow] = await db
+              .select({ value: sql<number>`count(*)::int` })
+              .from(approvals)
+              .where(
+                and(
+                  eq(approvals.claimId, claimId),
+                  eq(approvals.type, CLAIM_SUBMIT_APPROVAL_TYPE),
+                ),
+              );
+
             return {
               claim: claimRow,
               formDocument: formDocumentRow ?? null,
               fieldCount: fieldRows.length,
               missingRequiredFieldKeys,
               existingApproval: approvalRow ?? null,
+              approvalCount: approvalCountRow?.value ?? 0,
             };
           },
           catch: (cause) => new DatabaseError({ cause }),
@@ -354,8 +369,40 @@ export const SubmissionRepositoryLive = Layer.effect(
                   .onConflictDoNothing()
                   .returning({ id: submissions.id });
 
+                let submissionId = input.submissionId;
+
                 if (insertedSubmission.length === 0) {
-                  return { kind: "already_queued" } as const;
+                  const [existing] = await tx
+                    .select({ id: submissions.id, status: submissions.status })
+                    .from(submissions)
+                    .where(eq(submissions.claimId, input.claimId))
+                    .for("update");
+
+                  if (existing === undefined || existing.status !== "FAILED") {
+                    return { kind: "already_queued" } as const;
+                  }
+
+                  // Resubmission after a terminal failure reuses the single
+                  // claim row. The approval, the pinned hash and the keys all
+                  // move forward; the attempt count stays cumulative.
+                  await tx
+                    .update(submissions)
+                    .set({
+                      approvalId: input.approvalId,
+                      gateway: input.gateway,
+                      status: "PENDING",
+                      idempotencyKey: input.idempotencyKey,
+                      formDocumentId: input.formDocumentId,
+                      formSha256: input.formSha256,
+                      simulateOutage: input.simulateOutage,
+                      reference: null,
+                      lastError: null,
+                      submittedAt: null,
+                      updatedAt: input.now,
+                    })
+                    .where(eq(submissions.id, existing.id));
+
+                  submissionId = existing.id;
                 }
 
                 await tx
@@ -399,12 +446,15 @@ export const SubmissionRepositoryLive = Layer.effect(
                     claimId: input.claimId,
                     actor: input.decidedBy,
                     type: input.event.type,
-                    payload: input.event.payload,
+                    payload: {
+                      ...input.event.payload,
+                      submissionId,
+                    },
                     createdAt: input.event.createdAt,
                   },
                 ]);
 
-                return { kind: "ok" } as const;
+                return { kind: "ok", submissionId } as const;
               });
             },
             catch: (cause) =>
@@ -437,7 +487,7 @@ export const SubmissionRepositoryLive = Layer.effect(
 
           return {
             applied: true as const,
-            submissionId: input.submissionId,
+            submissionId: result.submissionId,
             jobId: input.job.id,
           };
         }),
@@ -540,6 +590,21 @@ export const SubmissionRepositoryLive = Layer.effect(
                     createdAt: input.now,
                   },
                 ]);
+
+                await tx
+                  .insert(escalations)
+                  .values({
+                    id: randomUUID(),
+                    claimId: input.claimId,
+                    runId: null,
+                    reason: "SUBMISSION_REJECTED",
+                    detail: `The advisor rejected the submission: ${input.reason}`,
+                    status: "OPEN",
+                    assignedTo: null,
+                    createdAt: input.now,
+                    updatedAt: input.now,
+                  })
+                  .onConflictDoNothing();
 
                 return { kind: "ok" } as const;
               });
@@ -969,6 +1034,23 @@ export const SubmissionRepositoryLive = Layer.effect(
                     createdAt: input.event.createdAt,
                   },
                 ]);
+
+                if (input.terminal && stateChanged) {
+                  await tx
+                    .insert(escalations)
+                    .values({
+                      id: randomUUID(),
+                      claimId: input.claimId,
+                      runId: null,
+                      reason: "SUBMISSION_FAILED",
+                      detail: submissionFailureReasonLabel(input.reason),
+                      status: "OPEN",
+                      assignedTo: null,
+                      createdAt: input.now,
+                      updatedAt: input.now,
+                    })
+                    .onConflictDoNothing();
+                }
 
                 return { kind: "ok", status, stateChanged } as const;
               });

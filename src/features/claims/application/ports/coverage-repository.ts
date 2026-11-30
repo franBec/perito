@@ -91,6 +91,7 @@ export type CoverageFollowUpJob = {
 
 export type SaveCoverageOutcomeInput = {
   claimId: string;
+  resume?: boolean;
   targetState: "COVERAGE_CHECKED" | "NEEDS_HUMAN";
   now: Date;
   run: AgentRunRecord;

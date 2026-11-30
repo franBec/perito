@@ -31,6 +31,7 @@ export type CheckDocumentsResult =
 export const checkDocuments = Effect.fn("checkDocuments")(function* (input: {
   claimId: string;
   now: () => Date;
+  keySuffix?: string;
 }): Effect.fn.Return<CheckDocumentsResult, AppError, ChecklistRepository> {
   const repository = yield* ChecklistRepository;
 
@@ -63,7 +64,7 @@ export const checkDocuments = Effect.fn("checkDocuments")(function* (input: {
             id: randomUUID(),
             step: "draft-client-email",
             payload: { claimId: input.claimId },
-            idempotencyKey: `draft-client-email:${input.claimId}`,
+            idempotencyKey: `draft-client-email:${input.claimId}${input.keySuffix ?? ""}`,
           },
         ]
       : targetState === "READY"
@@ -72,7 +73,7 @@ export const checkDocuments = Effect.fn("checkDocuments")(function* (input: {
               id: randomUUID(),
               step: "assess-coverage",
               payload: { claimId: input.claimId },
-              idempotencyKey: `assess-coverage:${input.claimId}`,
+              idempotencyKey: `assess-coverage:${input.claimId}${input.keySuffix ?? ""}`,
             },
           ]
         : [];

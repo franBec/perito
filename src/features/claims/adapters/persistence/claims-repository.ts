@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import {
@@ -42,6 +42,7 @@ import type {
   ClaimRunView,
   ClaimSummary,
   ClaimSubmissionView,
+  DeskOverview,
   DocumentPageView,
   DocumentTextView,
   PolicyClauseView,
@@ -712,26 +713,29 @@ export const ClaimsRepositoryLive = Layer.effect(
                 detail: escalations.detail,
                 status: escalations.status,
                 assignedTo: escalations.assignedTo,
+                resolution: escalations.resolution,
+                resolvedBy: escalations.resolvedBy,
+                resolvedAt: escalations.resolvedAt,
+                resolutionNote: escalations.resolutionNote,
                 createdAt: escalations.createdAt,
                 runId: escalations.runId,
               })
               .from(escalations)
-              .where(
-                and(
-                  eq(escalations.claimId, id),
-                  eq(escalations.status, "OPEN"),
-                ),
-              )
+              .where(eq(escalations.claimId, id))
               .orderBy(desc(escalations.createdAt), desc(escalations.id))
               .limit(1);
 
             const latestCoverageRun =
               runs.find((run) => run.kind === "COVERAGE") ?? null;
+            const overriddenCoverage =
+              escalationRow?.status === "RESOLVED" &&
+              escalationRow.resolution === "OVERRIDE_COVERAGE";
             const coverageStatus = deriveCoverageStatus({
               state: row.state,
               assessmentVerdict: coverageAssessmentRow?.verdict ?? null,
               runStatus: latestCoverageRun?.status ?? null,
-              hasOpenEscalation: escalationRow !== undefined,
+              hasOpenEscalation: escalationRow?.status === "OPEN",
+              overridden: overriddenCoverage,
             });
             const coverage: ClaimCoverageView = {
               status: coverageStatus,
@@ -765,6 +769,10 @@ export const ClaimsRepositoryLive = Layer.effect(
                     detail: escalationRow.detail,
                     status: escalationRow.status,
                     assignedTo: escalationRow.assignedTo,
+                    resolution: escalationRow.resolution,
+                    resolvedBy: escalationRow.resolvedBy,
+                    resolvedAt: escalationRow.resolvedAt,
+                    resolutionNote: escalationRow.resolutionNote,
                     createdAt: escalationRow.createdAt,
                     runId: escalationRow.runId,
                   };
@@ -1259,6 +1267,71 @@ export const ClaimsRepositoryLive = Layer.effect(
               stateLabel: claimStateLabel(row.state),
               createdAt: row.createdAt,
             }));
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      loadDeskOverview: () =>
+        Effect.tryPromise({
+          try: async (): Promise<DeskOverview> => {
+            const [openRow] = await db
+              .select({ value: sql<number>`count(*)::int` })
+              .from(claims)
+              .where(
+                and(
+                  eq(claims.isEval, false),
+                  notInArray(claims.state, ["CLOSED", "DEAD"]),
+                ),
+              );
+
+            const [approvalRow] = await db
+              .select({ value: sql<number>`count(*)::int` })
+              .from(approvals)
+              .innerJoin(claims, eq(approvals.claimId, claims.id))
+              .where(
+                and(eq(approvals.status, "PENDING"), eq(claims.isEval, false)),
+              );
+
+            const [docsRow] = await db
+              .select({ value: sql<number>`count(*)::int` })
+              .from(claims)
+              .where(
+                and(eq(claims.isEval, false), eq(claims.state, "DOCS_PENDING")),
+              );
+
+            const [escalationRow] = await db
+              .select({ value: sql<number>`count(*)::int` })
+              .from(escalations)
+              .innerJoin(claims, eq(escalations.claimId, claims.id))
+              .where(
+                and(eq(escalations.status, "OPEN"), eq(claims.isEval, false)),
+              );
+
+            const recentRows = await db
+              .select({
+                id: claims.id,
+                summary: claims.summary,
+                state: claims.state,
+                createdAt: claims.createdAt,
+              })
+              .from(claims)
+              .where(eq(claims.isEval, false))
+              .orderBy(desc(claims.createdAt), desc(claims.id))
+              .limit(5);
+
+            return {
+              openClaims: openRow?.value ?? 0,
+              pendingApprovals: approvalRow?.value ?? 0,
+              documentsPending: docsRow?.value ?? 0,
+              openEscalations: escalationRow?.value ?? 0,
+              recentClaims: recentRows.map((row) => ({
+                id: row.id,
+                summary: row.summary,
+                state: row.state,
+                stateLabel: claimStateLabel(row.state),
+                createdAt: row.createdAt,
+              })),
+            };
           },
           catch: (cause) => new DatabaseError({ cause }),
         }),

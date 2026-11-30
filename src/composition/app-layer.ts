@@ -10,6 +10,7 @@ import { ClaimFormRepositoryLive } from "@/features/claims/adapters/persistence/
 import { ChecklistRepositoryLive } from "@/features/claims/adapters/persistence/checklist-repository";
 import { ClaimsRepositoryLive } from "@/features/claims/adapters/persistence/claims-repository";
 import { CoverageRepositoryLive } from "@/features/claims/adapters/persistence/coverage-repository";
+import { HandoverRepositoryLive } from "@/features/claims/adapters/persistence/handover-repository";
 import { PolicyClausesRepositoryLive } from "@/features/claims/adapters/persistence/policy-clauses-repository";
 import { PolicyMatchRepositoryLive } from "@/features/claims/adapters/persistence/policy-match-repository";
 import { SubmissionRepositoryLive } from "@/features/claims/adapters/persistence/submission-repository";
@@ -49,6 +50,7 @@ export const AppLayer = Layer.mergeAll(
   CoverageRepositoryLive.pipe(Layer.provide(DbLive)),
   ClaimFormRepositoryLive.pipe(Layer.provide(DbLive)),
   ApprovalRepositoryLive.pipe(Layer.provide(DbLive)),
+  HandoverRepositoryLive.pipe(Layer.provide(DbLive)),
   SubmissionRepositoryLive.pipe(Layer.provide(DbLive)),
   EvalRepositoryLive.pipe(Layer.provide(DbLive)),
   JobsRepositoryLive.pipe(Layer.provide(DbLive)),

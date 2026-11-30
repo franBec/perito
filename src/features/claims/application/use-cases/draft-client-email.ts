@@ -28,6 +28,8 @@ export const draftClientEmail = Effect.fn("draftClientEmail")(
   function* (input: {
     claimId: string;
     now: () => Date;
+    resume?: boolean;
+    escalationId?: string;
   }): Effect.fn.Return<DraftClientEmailResult, AppError, ApprovalRepository> {
     const repository = yield* ApprovalRepository;
 
@@ -43,7 +45,7 @@ export const draftClientEmail = Effect.fn("draftClientEmail")(
       return { status: "SKIPPED", reason: "NOT_DOCS_PENDING" } as const;
     }
 
-    if (loaded.hasApproval) {
+    if (loaded.approvalCount > 0 && input.resume !== true) {
       return { status: "SKIPPED", reason: "ALREADY_DRAFTED" } as const;
     }
 
@@ -91,6 +93,10 @@ export const draftClientEmail = Effect.fn("draftClientEmail")(
 
     const approvalId = randomUUID();
     const missingItemKeys = missingItems.map((item) => item.key);
+    const approvalKey =
+      loaded.approvalCount === 0
+        ? `${APPROVAL_IDEMPOTENCY_PREFIX}:${input.claimId}`
+        : `${APPROVAL_IDEMPOTENCY_PREFIX}:${input.claimId}:${loaded.approvalCount}`;
     const created = yield* repository.createEmailDraft({
       claimId: input.claimId,
       approvalId,
@@ -100,7 +106,7 @@ export const draftClientEmail = Effect.fn("draftClientEmail")(
         body: draft.body,
         missingItemKeys,
       },
-      idempotencyKey: `${APPROVAL_IDEMPOTENCY_PREFIX}:${input.claimId}`,
+      idempotencyKey: approvalKey,
       now,
       event: {
         id: randomUUID(),
@@ -111,6 +117,8 @@ export const draftClientEmail = Effect.fn("draftClientEmail")(
           subject: draft.subject,
           missingItemKeys,
           type: APPROVAL_TYPE,
+          attempt: loaded.approvalCount + 1,
+          resume: input.resume === true,
         },
         createdAt: now,
       },

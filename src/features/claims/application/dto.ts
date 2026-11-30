@@ -1,5 +1,10 @@
 import type { ClaimState } from "../domain/claim";
-import type { ApprovalStatus, OutboxStatus } from "../domain/approval";
+import type {
+  ApprovalStatus,
+  ApprovalType,
+  OutboxStatus,
+} from "../domain/approval";
+import type { EscalationResolutionAction, SlaState } from "../domain/handover";
 import type {
   AgentRunKind,
   AgentRunStatus,
@@ -174,6 +179,10 @@ export type ClaimEscalationView = {
   detail: string | null;
   status: EscalationStatus;
   assignedTo: string | null;
+  resolution: EscalationResolutionAction | null;
+  resolvedBy: string | null;
+  resolvedAt: Date | null;
+  resolutionNote: string | null;
   createdAt: Date;
   runId: string | null;
 };
@@ -440,4 +449,114 @@ export type ClaimSummary = {
   state: ClaimState;
   stateLabel: string;
   createdAt: Date;
+};
+
+export const HANDOVER_EVIDENCE_KINDS = [
+  "FACT",
+  "CLAUSE",
+  "RUN",
+  "APPROVAL",
+  "SUBMISSION",
+  "TIMELINE",
+] as const;
+
+export type HandoverEvidenceKind = (typeof HANDOVER_EVIDENCE_KINDS)[number];
+
+export type HandoverEvidenceView = {
+  kind: HandoverEvidenceKind;
+  label: string;
+  detail: string | null;
+  href: string | null;
+};
+
+export type HandoverCaseView = {
+  escalationId: string;
+  claimId: string;
+  claimSummary: string | null;
+  clientName: string | null;
+  policyNumber: string | null;
+  claimState: ClaimState;
+  claimStateLabel: string;
+  reason: EscalationReason;
+  reasonLabel: string;
+  detail: string | null;
+  recommendedAction: string;
+  assignedTo: string | null;
+  createdAt: Date;
+  ageMinutes: number;
+  slaHours: number;
+  slaState: SlaState;
+  allowedActions: readonly EscalationResolutionAction[];
+  evidence: HandoverEvidenceView[];
+};
+
+export type HandoverResolvedCaseView = HandoverCaseView & {
+  resolution: EscalationResolutionAction | null;
+  resolutionLabel: string | null;
+  resolvedBy: string | null;
+  resolvedAt: Date | null;
+  resolutionNote: string | null;
+};
+
+export type HandoverQueueView = {
+  open: HandoverCaseView[];
+  resolved: HandoverResolvedCaseView[];
+  policies: Array<{ id: string; label: string }>;
+  counts: {
+    open: number;
+    breached: number;
+    assignedToMe: number;
+  };
+};
+
+export type ApprovalQueueEmailView = {
+  to: string;
+  subject: string;
+  body: string;
+  missingItemKeys: string[];
+};
+
+export type ApprovalQueueSubmissionView = {
+  documentId: string;
+  filename: string | null;
+  sha256Short: string;
+  fieldCount: number;
+  templateVersion: string;
+};
+
+export type ApprovalQueueItemView = {
+  approvalId: string;
+  claimId: string;
+  claimSummary: string | null;
+  clientName: string | null;
+  policyNumber: string | null;
+  claimState: ClaimState;
+  claimStateLabel: string;
+  type: ApprovalType;
+  typeLabel: string;
+  createdAt: Date;
+  ageMinutes: number;
+  slaHours: number;
+  slaState: SlaState;
+  stale: boolean;
+  email: ApprovalQueueEmailView | null;
+  submission: ApprovalQueueSubmissionView | null;
+};
+
+export type ApprovalQueueView = {
+  pending: ApprovalQueueItemView[];
+  counts: {
+    pending: number;
+    email: number;
+    submission: number;
+    breached: number;
+  };
+};
+
+export type DeskOverview = {
+  openClaims: number;
+  pendingApprovals: number;
+  documentsPending: number;
+  openEscalations: number;
+  recentClaims: ClaimSummary[];
 };

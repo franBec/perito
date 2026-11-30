@@ -3,7 +3,14 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
-import { claims, clients, extractions, jobs, policies } from "@/db/schema";
+import {
+  claims,
+  clients,
+  escalations,
+  extractions,
+  jobs,
+  policies,
+} from "@/db/schema";
 import { Db } from "@/effect/services/db";
 import { ConflictError, DatabaseError, NotFoundError } from "@/lib/errors";
 
@@ -12,8 +19,20 @@ import {
   type PolicyMatchRepositoryShape,
 } from "../../application/ports/policy-match-repository";
 import type { ClaimState } from "../../domain/claim";
+import {
+  POLICY_MATCH_DETAILS,
+  policyMatchDetailLabel,
+  type PolicyMatchDetail,
+} from "../../domain/policy-match";
 import { canTransitionClaimState } from "../../domain/transitions";
 import { appendCaseEvents } from "./case-event-log";
+
+function toPolicyMatchDetail(value: unknown): PolicyMatchDetail | null {
+  return typeof value === "string" &&
+    (POLICY_MATCH_DETAILS as readonly string[]).includes(value)
+    ? (value as PolicyMatchDetail)
+    : null;
+}
 
 export const PolicyMatchRepositoryLive = Layer.effect(
   PolicyMatchRepository,
@@ -174,6 +193,30 @@ export const PolicyMatchRepositoryLive = Layer.effect(
                     createdAt: input.event.createdAt,
                   },
                 ]);
+
+                if (input.targetState === "NEEDS_HUMAN") {
+                  const detail = toPolicyMatchDetail(
+                    input.event.payload.detail,
+                  );
+
+                  await tx
+                    .insert(escalations)
+                    .values({
+                      id: randomUUID(),
+                      claimId: input.claimId,
+                      runId: null,
+                      reason: "UNMATCHED_POLICY",
+                      detail:
+                        detail === null
+                          ? "The policy number, NIF and name + plate did not match any policy."
+                          : policyMatchDetailLabel(detail),
+                      status: "OPEN",
+                      assignedTo: null,
+                      createdAt: input.now,
+                      updatedAt: input.now,
+                    })
+                    .onConflictDoNothing();
+                }
 
                 if (input.followUpJobs.length > 0) {
                   await tx

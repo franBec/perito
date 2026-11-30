@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import {
@@ -8,6 +8,8 @@ import {
   checklistItems,
   claims,
   clients,
+  documents,
+  escalations,
   outbox,
   policies,
 } from "@/db/schema";
@@ -18,7 +20,20 @@ import {
   ApprovalRepository,
   type ApprovalRepositoryShape,
 } from "../../application/ports/approval-repository";
-import type { ApprovalStatus } from "../../domain/approval";
+import type { ApprovalQueueItemView } from "../../application/dto";
+import {
+  approvalQueueSlaHours,
+  approvalQueueStale,
+  approvalTypeLabel,
+} from "../../domain/approval-queue";
+import type { ApprovalStatus, ApprovalType } from "../../domain/approval";
+import { claimStateLabel } from "../../domain/claim";
+import { minutesSince, slaStateFor } from "../../domain/handover";
+import {
+  clientEmailPayloadSchema,
+  type ClientEmailPayload,
+} from "../../domain/client-email";
+import { claimSubmitPayloadSchema } from "../../domain/claim-submission";
 import type { ClaimState } from "../../domain/claim";
 import { canTransitionClaimState } from "../../domain/transitions";
 import { appendCaseEvents } from "./case-event-log";
@@ -32,6 +47,101 @@ type DecisionTransactionResult =
 
 function toDecision(status: ApprovalStatus): "APPROVED" | "REJECTED" | null {
   return status === "PENDING" ? null : status;
+}
+
+function parseEmailPayload(payload: unknown): ClientEmailPayload | null {
+  const parsed = clientEmailPayloadSchema.safeParse(payload);
+
+  return parsed.success ? parsed.data : null;
+}
+
+function parseSubmissionPayload(payload: unknown): {
+  documentId: string;
+  sha256: string;
+  fieldCount: number;
+  templateVersion: string;
+} | null {
+  const parsed = claimSubmitPayloadSchema.safeParse(payload);
+
+  return parsed.success ? parsed.data : null;
+}
+
+function shortHash(sha256: string): string {
+  return `${sha256.slice(0, 12)}…`;
+}
+
+function approvalQueueItem(
+  row: {
+    approvalId: string;
+    claimId: string;
+    type: ApprovalType;
+    payload: unknown;
+    createdAt: Date;
+    claimSummary: string | null;
+    claimState: ClaimState;
+    clientName: string | null;
+    policyNumber: string | null;
+  },
+  documentsById: ReadonlyMap<string, string>,
+): ApprovalQueueItemView | null {
+  const slaHours = approvalQueueSlaHours(row.type);
+  const ageMinutes = minutesSince(row.createdAt, new Date());
+  const base = {
+    approvalId: row.approvalId,
+    claimId: row.claimId,
+    claimSummary: row.claimSummary,
+    clientName: row.clientName,
+    policyNumber: row.policyNumber,
+    claimState: row.claimState,
+    claimStateLabel: claimStateLabel(row.claimState),
+    type: row.type,
+    typeLabel: approvalTypeLabel(row.type),
+    createdAt: row.createdAt,
+    ageMinutes,
+    slaHours,
+    slaState: slaStateFor(ageMinutes, slaHours),
+    stale: approvalQueueStale({
+      type: row.type,
+      claimState: row.claimState,
+    }),
+  };
+
+  if (row.type === "EMAIL_SEND") {
+    const payload = parseEmailPayload(row.payload);
+
+    if (payload === null) {
+      return null;
+    }
+
+    return {
+      ...base,
+      email: {
+        to: payload.to,
+        subject: payload.subject,
+        body: payload.body,
+        missingItemKeys: payload.missingItemKeys,
+      },
+      submission: null,
+    };
+  }
+
+  const payload = parseSubmissionPayload(row.payload);
+
+  if (payload === null) {
+    return null;
+  }
+
+  return {
+    ...base,
+    email: null,
+    submission: {
+      documentId: payload.documentId,
+      filename: documentsById.get(payload.documentId) ?? null,
+      sha256Short: shortHash(payload.sha256),
+      fieldCount: payload.fieldCount,
+      templateVersion: payload.templateVersion,
+    },
+  };
 }
 
 export const ApprovalRepositoryLive = Layer.effect(
@@ -99,16 +209,15 @@ export const ApprovalRepositoryLive = Layer.effect(
               .where(eq(checklistItems.claimId, claimId))
               .orderBy(asc(checklistItems.position));
 
-            const [existingApproval] = await db
-              .select({ id: approvals.id })
+            const [approvalCountRow] = await db
+              .select({ value: sql<number>`count(*)::int` })
               .from(approvals)
               .where(
                 and(
                   eq(approvals.claimId, claimId),
                   eq(approvals.type, "EMAIL_SEND"),
                 ),
-              )
-              .limit(1);
+              );
 
             return {
               claim: { id: claimRow.id, state: claimRow.state },
@@ -116,7 +225,7 @@ export const ApprovalRepositoryLive = Layer.effect(
               policyNumber: policyRow?.policyNumber ?? null,
               plate: policyRow?.plate ?? null,
               items,
-              hasApproval: existingApproval !== undefined,
+              approvalCount: approvalCountRow?.value ?? 0,
             };
           },
           catch: (cause) => new DatabaseError({ cause }),
@@ -460,6 +569,21 @@ export const ApprovalRepositoryLive = Layer.effect(
                   },
                 ]);
 
+                await tx
+                  .insert(escalations)
+                  .values({
+                    id: randomUUID(),
+                    claimId: input.claimId,
+                    runId: null,
+                    reason: "CLIENT_EMAIL_REJECTED",
+                    detail: `The advisor rejected the client email: ${input.reason}`,
+                    status: "OPEN",
+                    assignedTo: null,
+                    createdAt: input.now,
+                    updatedAt: input.now,
+                  })
+                  .onConflictDoNothing();
+
                 await appendCaseEvents(tx, [
                   {
                     id: randomUUID(),
@@ -516,6 +640,64 @@ export const ApprovalRepositoryLive = Layer.effect(
           }
 
           return { applied: true as const };
+        }),
+
+      listPending: () =>
+        Effect.tryPromise({
+          try: async (): Promise<ApprovalQueueItemView[]> => {
+            const rows = await db
+              .select({
+                approvalId: approvals.id,
+                claimId: approvals.claimId,
+                type: approvals.type,
+                payload: approvals.payload,
+                createdAt: approvals.createdAt,
+                claimSummary: claims.summary,
+                claimState: claims.state,
+                clientName: clients.name,
+                policyNumber: policies.policyNumber,
+              })
+              .from(approvals)
+              .innerJoin(claims, eq(approvals.claimId, claims.id))
+              .leftJoin(clients, eq(claims.clientId, clients.id))
+              .leftJoin(policies, eq(claims.policyId, policies.id))
+              .where(
+                and(eq(approvals.status, "PENDING"), eq(claims.isEval, false)),
+              )
+              .orderBy(asc(approvals.createdAt), asc(approvals.id));
+
+            const formDocumentIds = rows.flatMap((row) => {
+              if (row.type !== "CLAIM_SUBMIT") {
+                return [];
+              }
+
+              const payload = parseSubmissionPayload(row.payload);
+
+              return payload === null ? [] : [payload.documentId];
+            });
+
+            const documentRows =
+              formDocumentIds.length === 0
+                ? []
+                : await db
+                    .select({
+                      id: documents.id,
+                      filename: documents.filename,
+                    })
+                    .from(documents)
+                    .where(inArray(documents.id, formDocumentIds));
+
+            const documentsById = new Map(
+              documentRows.map((document) => [document.id, document.filename]),
+            );
+
+            return rows.flatMap((row) => {
+              const item = approvalQueueItem(row, documentsById);
+
+              return item === null ? [] : [item];
+            });
+          },
+          catch: (cause) => new DatabaseError({ cause }),
         }),
     } satisfies ApprovalRepositoryShape;
   }),

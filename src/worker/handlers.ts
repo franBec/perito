@@ -24,6 +24,20 @@ const claimIdPayloadSchema = z.object({
   claimId: z.string().min(1),
 });
 
+const resumablePayloadSchema = claimIdPayloadSchema.extend({
+  resume: z.boolean().optional(),
+  escalationId: z.string().min(1).optional(),
+});
+
+function resumeSuffix(input: {
+  resume?: boolean;
+  escalationId?: string;
+}): string | undefined {
+  return input.resume === true && input.escalationId !== undefined
+    ? `:resume:${input.escalationId}`
+    : undefined;
+}
+
 export const workerHandlers: JobHandlers<AppServices> = {
   echo: (job) => Effect.succeed(job.payload),
 
@@ -61,7 +75,7 @@ export const workerHandlers: JobHandlers<AppServices> = {
   },
 
   "extract-claim-facts": (job) => {
-    const parsed = claimIdPayloadSchema.safeParse(job.payload);
+    const parsed = resumablePayloadSchema.safeParse(job.payload);
 
     if (!parsed.success) {
       return Effect.fail(
@@ -72,6 +86,8 @@ export const workerHandlers: JobHandlers<AppServices> = {
     return extractClaimFacts({
       claimId: parsed.data.claimId,
       now: () => new Date(),
+      resume: parsed.data.resume,
+      keySuffix: resumeSuffix(parsed.data),
     }).pipe(Effect.asVoid);
   },
 
@@ -91,7 +107,7 @@ export const workerHandlers: JobHandlers<AppServices> = {
   },
 
   "extract-policy-clauses": (job) => {
-    const parsed = claimIdPayloadSchema.safeParse(job.payload);
+    const parsed = resumablePayloadSchema.safeParse(job.payload);
 
     if (!parsed.success) {
       return Effect.fail(
@@ -102,11 +118,12 @@ export const workerHandlers: JobHandlers<AppServices> = {
     return extractPolicyClauses({
       claimId: parsed.data.claimId,
       now: () => new Date(),
+      keySuffix: resumeSuffix(parsed.data),
     }).pipe(Effect.asVoid);
   },
 
   "check-documents": (job) => {
-    const parsed = claimIdPayloadSchema.safeParse(job.payload);
+    const parsed = resumablePayloadSchema.safeParse(job.payload);
 
     if (!parsed.success) {
       return Effect.fail(
@@ -119,11 +136,12 @@ export const workerHandlers: JobHandlers<AppServices> = {
     return checkDocuments({
       claimId: parsed.data.claimId,
       now: () => new Date(),
+      keySuffix: resumeSuffix(parsed.data),
     }).pipe(Effect.asVoid);
   },
 
   "draft-client-email": (job) => {
-    const parsed = claimIdPayloadSchema.safeParse(job.payload);
+    const parsed = resumablePayloadSchema.safeParse(job.payload);
 
     if (!parsed.success) {
       return Effect.fail(
@@ -134,11 +152,13 @@ export const workerHandlers: JobHandlers<AppServices> = {
     return draftClientEmail({
       claimId: parsed.data.claimId,
       now: () => new Date(),
+      resume: parsed.data.resume,
+      escalationId: parsed.data.escalationId,
     }).pipe(Effect.asVoid);
   },
 
   "assess-coverage": (job) => {
-    const parsed = claimIdPayloadSchema.safeParse(job.payload);
+    const parsed = resumablePayloadSchema.safeParse(job.payload);
 
     if (!parsed.success) {
       return Effect.fail(
@@ -149,6 +169,8 @@ export const workerHandlers: JobHandlers<AppServices> = {
     return assessCoverage({
       claimId: parsed.data.claimId,
       now: () => new Date(),
+      resume: parsed.data.resume,
+      keySuffix: resumeSuffix(parsed.data),
     }).pipe(Effect.asVoid);
   },
 

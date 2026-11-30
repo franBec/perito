@@ -121,8 +121,10 @@ export const approveSubmission = Effect.fn("approveSubmission")(
 
     const submissionId = randomUUID();
     const jobId = randomUUID();
-    const idempotencyKey = `${SUBMISSION_IDEMPOTENCY_PREFIX}:${input.claimId}`;
-    const jobKey = `${SUBMISSION_JOB_KEY_PREFIX}:${input.claimId}`;
+    const resubmission = loaded.submission?.status === "FAILED";
+    const attemptSuffix = resubmission ? `:${input.approvalId}` : "";
+    const idempotencyKey = `${SUBMISSION_IDEMPOTENCY_PREFIX}:${input.claimId}${attemptSuffix}`;
+    const jobKey = `${SUBMISSION_JOB_KEY_PREFIX}:${input.claimId}${attemptSuffix}`;
 
     const result = yield* repository.approveSubmission({
       claimId: input.claimId,

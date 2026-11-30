@@ -70,6 +70,8 @@ function factValue(
 export const assessCoverage = Effect.fn("assessCoverage")(function* (input: {
   claimId: string;
   now: () => Date;
+  resume?: boolean;
+  keySuffix?: string;
 }): Effect.fn.Return<AssessCoverageResult, AppError, CoverageRepository | Llm> {
   const repository = yield* CoverageRepository;
   const llm = yield* Llm;
@@ -93,10 +95,11 @@ export const assessCoverage = Effect.fn("assessCoverage")(function* (input: {
   }
 
   if (
-    loaded.existingAssessment !== null ||
-    (loaded.existingRun !== null &&
-      (loaded.existingRun.status === "COMPLETED" ||
-        loaded.existingRun.status === "ESCALATED"))
+    input.resume !== true &&
+    (loaded.existingAssessment !== null ||
+      (loaded.existingRun !== null &&
+        (loaded.existingRun.status === "COMPLETED" ||
+          loaded.existingRun.status === "ESCALATED")))
   ) {
     return { status: "SKIPPED", reason: "ALREADY_ASSESSED" } as const;
   }
@@ -139,6 +142,7 @@ export const assessCoverage = Effect.fn("assessCoverage")(function* (input: {
     const now = input.now();
     const saveResult = yield* repository.saveCoverageOutcome({
       claimId: input.claimId,
+      resume: input.resume === true,
       targetState: "NEEDS_HUMAN",
       now,
       run: {
@@ -266,6 +270,7 @@ export const assessCoverage = Effect.fn("assessCoverage")(function* (input: {
 
     yield* repository.saveCoverageOutcome({
       claimId: input.claimId,
+      resume: input.resume === true,
       targetState: "NEEDS_HUMAN",
       now: finishedAt,
       run: {
@@ -347,6 +352,7 @@ export const assessCoverage = Effect.fn("assessCoverage")(function* (input: {
 
   const saved = yield* repository.saveCoverageOutcome({
     claimId: input.claimId,
+    resume: input.resume === true,
     targetState,
     now: finishedAt,
     run: {
@@ -415,7 +421,7 @@ export const assessCoverage = Effect.fn("assessCoverage")(function* (input: {
               id: randomUUID(),
               step: "fill-claim-form" as const,
               payload: { claimId: input.claimId },
-              idempotencyKey: `fill-claim-form:${input.claimId}`,
+              idempotencyKey: `fill-claim-form:${input.claimId}${input.keySuffix ?? ""}`,
             },
           ]
         : [],
