@@ -22,6 +22,7 @@ import { runQuery } from "@/lib/query";
 
 import { ClaimFactsTable } from "./claim-facts-table";
 import { ChecklistCard } from "./checklist-card";
+import { ClientEmailCard } from "./client-email-card";
 import { PolicyCard } from "./policy-card";
 import { TraceCard } from "./trace-card";
 
@@ -388,6 +389,16 @@ export default async function ClaimDetailPage({
         claimId={claim.id}
         state={claim.state}
         checklist={claim.checklist}
+      />
+
+      <ClientEmailCard
+        claimId={claim.id}
+        state={claim.state}
+        email={claim.email}
+        friendlyStatementPresent={claim.checklist.items.some(
+          (item) =>
+            item.key === "FRIENDLY_STATEMENT" && item.status === "PRESENT",
+        )}
       />
 
       <ExtractedFacts

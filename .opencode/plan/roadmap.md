@@ -55,15 +55,18 @@ Done:
 - Policy card with insurer, number, plate, franquia, period, match method and cited clauses; `@flow:policy-match`.
 - Config-driven Atlântica document checklist: deterministic document check, `checklist_items`, present/missing/invalid/needs-review statuses, evidence links and `DOCS_PENDING`.
 - BDD flow `@flow:document-checklist`; worker smoke covers the missing-document and all-present paths.
+- Deterministic PT-PT client email draft from the missing checklist items, `approvals` with an editable payload, edit/approve/reject with a required reason, and a mock `outbox` written only after approval.
+- Simulated client reply: `declaracao-amigavel.pdf`, `CLIENT_REPLY_RECEIVED`, a fresh checklist key and `DOCS_PENDING -> READY`.
+- BDD flow `@flow:client-email`; worker smoke covers no-outbox-before-approval, edited body, actor audit, double-approve idempotency, reject and reply resume.
 
 Not done:
 
-- Email draft, approvals, coverage, form fill, submission.
+- Coverage, form fill, submission.
 - Trace viewer, evals, handover queue.
 - Live Coolify deployment verification and submission video.
 - Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 8 — Client email, approval, mock outbox, reply resume**.
+Next: **Slice 9 — Coverage opinion and escalation rules**.
 
 ## Locked decisions
 
@@ -138,13 +141,11 @@ Rules:
 
 Auth tables already exist: `user`, `session`, `account`, `verification`.
 
-Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `agent_runs`, `agent_steps`, `llm_calls`.
+Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `agent_runs`, `agent_steps`, `llm_calls`.
 
 Domain tables to add:
 
 - `tool_calls` — run_id, tool, input, output, error, latency
-- `approvals` — claim_id, type, payload, status, decided_by, decided_at
-- `outbox` — claim_id, to, subject, body, status, sent_at
 - `submissions` — claim_id, gateway, idempotency_key, status, receipt, submitted_at
 - `escalations` — claim_id, reason, detail, status, assigned_to
 - `memories` — scope, key, value, source (P1)
@@ -163,7 +164,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 5 — LLM service and citation-backed extraction
 - [x] Slice 6 — Policy match
 - [x] Slice 7 — Document checklist and missing-doc detection
-- [ ] Slice 8 — Client email draft, approval, mock outbox, reply resume
+- [x] Slice 8 — Client email draft, approval, mock outbox, reply resume
 - [ ] Slice 9 — Coverage opinion and escalation rules
 - [ ] Slice 10 — Claim form template and fill with provenance
 - [ ] Slice 11 — Submission, idempotency, forced retry, receipt
@@ -398,6 +399,8 @@ Acceptance met: `pnpm verify`, `pnpm test:worker` (11/11) and `pnpm test:bdd` (1
 
 ### Slice 8 — Client email, approval, mock outbox, reply resume
 
+Status: done. Migration `drizzle/0008_tranquil_ted_forrester.sql`.
+
 Goal: agent answers the client, but a human sends it.
 
 Build:
@@ -414,7 +417,7 @@ Acceptance:
 
 - No outbox row exists before approval.
 - Advisor edit is preserved in the outbox body.
-- Approve resumes the checklist and clears the missing item.
+- Approve writes the outbox row and pauses; the simulated client reply resumes the checklist and clears the missing item.
 - Reject returns the case to `NEEDS_HUMAN` with a reason.
 - Audit event records the actor.
 

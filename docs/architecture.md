@@ -388,10 +388,73 @@ match-policy transaction -> MATCHED
   the facts table. It shows the required count, the status badge, one row per
   item, the detail and a link to the evidence document. Pending, unmatched and
   human-review states have separate copy.
-- `DOCS_PENDING` is business state, not an error. Slice 8 adds the missing
-  document, enqueues a fresh check key and relies on `DOCS_PENDING -> READY`.
-- The worker is local-only until Slice 16. Production claims stay at `RECEIVED`;
-  the card shows the pending message.
+- `DOCS_PENDING` is business state, not an error. The reply resume adds the missing document, enqueues a fresh check key and relies on `DOCS_PENDING -> READY`.
+- The worker is local-only until Slice 16. Production claims stay at `RECEIVED`; the card shows the pending message.
+
+## Client email, approvals and the mock outbox
+
+The agent writes the message; a human sends it. The draft is deterministic and
+the approval row is the gate.
+
+```text
+check-documents -> DOCS_PENDING
+  -> saveChecklist (same tx): checklist_items, state, events,
+     draft-client-email job
+  -> worker: draft-client-email
+  -> build PT-PT draft from the missing required items
+  -> one transaction: approvals(PENDING) + CLIENT_EMAIL_DRAFTED
+  -> claim detail: editable subject and body
+  -> advisor approves
+  -> EmailGateway.send (mock)
+  -> one transaction: outbox(SENT) + approval(APPROVED) + CLIENT_EMAIL_SENT
+  -> advisor clicks Simulate client reply
+  -> one transaction: documents(FRIENDLY_STATEMENT) + CLIENT_REPLY_RECEIVED
+     + extract-document-pages job + fresh check-documents job
+  -> worker: check-documents -> READY
+```
+
+- The draft lives in `features/claims/domain/client-email.ts`. No prompt, no
+  model call, no `agent_runs` row. The PT-PT item labels are keyed by checklist
+  item key; the English checklist labels never reach the client.
+- Job `draft-client-email`, payload `{ claimId }`, key
+  `draft-client-email:{claimId}`, `maxAttempts` 3. The checklist enqueues it in
+  `saveChecklist` only when the target is `DOCS_PENDING` and required items are
+  missing. No enqueue-after-commit path.
+- `approvals` is claim-scoped, `type = EMAIL_SEND`, status `PENDING`,
+  `APPROVED` or `REJECTED`, payload `{ to, subject, body, missingItemKeys }`.
+  The payload is Zod-validated on write and on read. One approval per claim in
+  this slice; the partial unique index allows one pending row per claim and
+  type.
+- The claim stays `DOCS_PENDING` while the email waits. `AWAITING_APPROVAL` is
+  reserved for form submission and cannot return to `DOCS_PENDING`.
+- `EmailGateway` is a capability slice in `features/email`. The mock adapter is
+  side-effect free. `EMAIL_GATEWAY=resend` throws at composition; no silent
+  fallback.
+- The outbox row is written by `ApprovalRepository.approveEmail` inside the
+  decision transaction, not by the gateway. `approval_id` is unique and the
+  approval row is locked, so a double approve cannot send twice. The advisor's
+  edited subject and body are stored verbatim and copied back into the approval
+  payload. The `CLIENT_EMAIL_SENT` event records the advisor email as the actor.
+- Reject writes `REJECTED` with the reason and actor, moves
+  `DOCS_PENDING -> NEEDS_HUMAN`, and writes `CLIENT_EMAIL_REJECTED` plus
+  `CLAIM_STATE_CHANGED`. No outbox row.
+- `simulateClientReply` stores `declaracao-amigavel.pdf` as
+  `kind = FRIENDLY_STATEMENT` through `ClientReplySource`. The claim row lock
+  and the friendly-statement check make repeated clicks a no-op. The reply
+  document needs no text extraction to satisfy the checklist, so the re-check
+  can run in parallel with `extract-document-pages`. The original
+  `check-documents:{claimId}` key is unique, so the reply uses
+  `check-documents:{claimId}:reply:{documentId}`.
+- The reply PDF may enqueue `extract-claim-facts` from `replaceDocumentPages`.
+  That key already exists and the insert is `onConflictDoNothing`; the use case
+  also short-circuits with `ALREADY_EXTRACTED`.
+- The email card is a route-local client island between the checklist and the
+  facts table. It renders the pending draft, the sent message with the mock
+  outbox line, the rejection reason, and the reply control after approval.
+  `/approvals` stays a placeholder until Slice 14.
+- The seeded claim has no documents; the email flow is proven through the demo
+  packet. The worker is local-only until Slice 16, so production claims stay at
+  `RECEIVED`.
 
 ## Tests
 

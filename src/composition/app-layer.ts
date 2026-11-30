@@ -1,18 +1,24 @@
 import { Layer } from "effect";
 
+import { FileClientReplySourceLive } from "@/features/claims/adapters/demo/file-client-reply-source";
 import { FileDemoPacketSourceLive } from "@/features/claims/adapters/demo/file-demo-packet-source";
 import { UnpdfTextExtractorLive } from "@/features/claims/adapters/extraction/unpdf-text-extractor";
+import { ApprovalRepositoryLive } from "@/features/claims/adapters/persistence/approval-repository";
 import { ClaimFactsRepositoryLive } from "@/features/claims/adapters/persistence/claim-facts-repository";
 import { ChecklistRepositoryLive } from "@/features/claims/adapters/persistence/checklist-repository";
 import { ClaimsRepositoryLive } from "@/features/claims/adapters/persistence/claims-repository";
 import { PolicyClausesRepositoryLive } from "@/features/claims/adapters/persistence/policy-clauses-repository";
 import { PolicyMatchRepositoryLive } from "@/features/claims/adapters/persistence/policy-match-repository";
 import { LocalDocumentStorageLive } from "@/features/claims/adapters/storage/local-document-storage";
+import { assertSupportedEmailGateway } from "@/features/email";
+import { MockEmailGatewayLive } from "@/features/email/adapters/mock/mock-email-gateway";
 import { JobsRepositoryLive } from "@/features/jobs/adapters/persistence/jobs-repository";
 import { FixtureLlmLive } from "@/features/llm/adapters/fixture/fixture-llm";
 import { openRouterLlmLive } from "@/features/llm/adapters/openrouter/openrouter-llm";
 import { DbLive } from "@/effect/services/db";
 import { env } from "@/lib/env";
+
+assertSupportedEmailGateway(env.EMAIL_GATEWAY);
 
 const LlmLive =
   env.LLM_MODE === "fixture"
@@ -31,9 +37,12 @@ export const AppLayer = Layer.mergeAll(
   PolicyMatchRepositoryLive.pipe(Layer.provide(DbLive)),
   PolicyClausesRepositoryLive.pipe(Layer.provide(DbLive)),
   ChecklistRepositoryLive.pipe(Layer.provide(DbLive)),
+  ApprovalRepositoryLive.pipe(Layer.provide(DbLive)),
   JobsRepositoryLive.pipe(Layer.provide(DbLive)),
   LocalDocumentStorageLive,
   FileDemoPacketSourceLive,
+  FileClientReplySourceLive,
   UnpdfTextExtractorLive,
+  MockEmailGatewayLive,
   LlmLive,
 );

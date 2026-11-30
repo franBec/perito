@@ -7,6 +7,9 @@ export type {
   ClaimDetailClient,
   ClaimDetailPolicy,
   ClaimDocument,
+  ClaimEmailOutboxView,
+  ClaimEmailStatus,
+  ClaimEmailView,
   ClaimFactCitationView,
   ClaimFactView,
   ClaimPolicyClausesView,
@@ -19,9 +22,11 @@ export type {
   DocumentTextView,
   PolicyClauseView,
 } from "./application/dto";
+export { approveClientEmail } from "./application/use-cases/approve-client-email";
 export { checkDocuments } from "./application/use-cases/check-documents";
 export { createClaimFromPacket } from "./application/use-cases/create-claim-from-packet";
 export { createDemoClaim } from "./application/use-cases/create-demo-claim";
+export { draftClientEmail } from "./application/use-cases/draft-client-email";
 export { extractClaimFacts } from "./application/use-cases/extract-claim-facts";
 export { extractDocumentPages } from "./application/use-cases/extract-document-pages";
 export { extractPolicyClauses } from "./application/use-cases/extract-policy-clauses";
@@ -29,8 +34,32 @@ export { getClaimDetail } from "./application/use-cases/get-claim-detail";
 export { getDocumentText } from "./application/use-cases/get-document-text";
 export { listClaims } from "./application/use-cases/list-claims";
 export { matchPolicy } from "./application/use-cases/match-policy";
+export { rejectClientEmail } from "./application/use-cases/reject-client-email";
+export { simulateClientReply } from "./application/use-cases/simulate-client-reply";
 export { transitionClaim } from "./application/use-cases/transition-claim";
 export type { ClaimState } from "./domain/claim";
+export {
+  APPROVAL_STATUSES,
+  OUTBOX_STATUSES,
+  approvalStatusLabel,
+  canDecideApproval,
+  outboxStatusLabel,
+  rejectReasonSchema,
+  type ApprovalStatus,
+  type ApprovalType,
+  type OutboxStatus,
+} from "./domain/approval";
+export {
+  CLIENT_EMAIL_ITEM_LABELS,
+  CLIENT_EMAIL_SUBJECT_MAX_LENGTH,
+  buildClientEmailDraft,
+  clientEmailItemLabel,
+  clientEmailMessageSchema,
+  clientEmailPayloadSchema,
+  type ClientEmailDraft,
+  type ClientEmailMessage,
+  type ClientEmailPayload,
+} from "./domain/client-email";
 export {
   AGENT_RUN_KINDS,
   agentRunKindLabel,

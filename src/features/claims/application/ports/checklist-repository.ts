@@ -35,11 +35,19 @@ export type ChecklistItemRecord = {
   position: number;
 };
 
+export type ChecklistFollowUpJob = {
+  id: string;
+  step: "draft-client-email";
+  payload: { claimId: string };
+  idempotencyKey: string;
+};
+
 export type SaveChecklistInput = {
   claimId: string;
   items: ChecklistItemRecord[];
   targetState: "DOCS_PENDING" | "READY";
   now: Date;
+  followUpJobs: ChecklistFollowUpJob[];
   event: {
     id: string;
     type: "DOCUMENTS_CHECKED";

@@ -29,7 +29,7 @@ The app is deployed as a synthetic demo. No real client data.
 
 ## Status
 
-Claim intake, PDF text extraction, citation-backed fact extraction, policy match and the document checklist work. What works today:
+Claim intake, PDF text extraction, citation-backed fact extraction, policy match, the document checklist and the client email approval gate work. What works today:
 
 - Next.js 16 App Router, Tailwind 4, shadcn dashboard shell.
 - Better Auth email/password login with a seeded demo advisor.
@@ -44,11 +44,12 @@ Claim intake, PDF text extraction, citation-backed fact extraction, policy match
 - Deterministic policy match by policy number, NIF or name + plate, with `UNMATCHED_POLICY` escalation.
 - Coverage clause map with exact quotes, page citations and a policy card on the claim page.
 - Config-driven Atlântica document checklist with present/missing/invalid/needs-review items, evidence links and `DOCS_PENDING`.
-- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match and the document checklist.
+- Deterministic PT-PT client email draft, edit/approve/reject with a required reason, a mock outbox row written only after approval, and a simulated client reply that resumes the checklist to `READY`.
+- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist and the client email.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
-- English UI, prepared for PT-PT client communications.
+- English UI, PT-PT client communications.
 
-Next: client email and approvals, coverage check, form fill, submission, traces and evals.
+Next: coverage check, form fill, submission, traces and evals.
 
 ## Tech stack
 
@@ -166,13 +167,13 @@ Design decisions:
 Implemented domain tables:
 
 - `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`
-- `extractions`, `policy_clauses`
+- `extractions`, `policy_clauses`, `checklist_items`
+- `approvals`, `outbox`
 - `agent_runs`, `agent_steps`, `llm_calls`, `jobs`
 
 Planned domain tables:
 
-- `checklist_items`, `tool_calls`
-- `approvals`, `outbox`, `submissions`, `escalations`, `memories`
+- `tool_calls`, `submissions`, `escalations`, `memories`
 - `eval_runs`, `eval_cases`, `eval_results`
 
 Auth tables are generated in `src/db/auth-schema.ts`. Do not hand-edit them; regenerate with `pnpm auth:generate` after changing the Better Auth config.
@@ -191,7 +192,7 @@ Auth tables are generated in `src/db/auth-schema.ts`. Do not hand-edit them; reg
 
 Both are mock-first so the demo is safe:
 
-- `EmailGateway`: writes to an `outbox` table. A Resend adapter can be added behind `EMAIL_GATEWAY=resend`.
+- `EmailGateway`: mock-first. The approval transaction writes the `outbox` row; the mock gateway returns a receipt and never touches the network. A Resend adapter can be added behind `EMAIL_GATEWAY=resend`; the mode currently fails fast at composition.
 - `InsurerGateway`: returns receipts and can simulate a 503 for the retry demo. Real insurer integrations are out of scope.
 
 ## Evaluations

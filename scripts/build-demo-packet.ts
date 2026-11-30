@@ -117,6 +117,42 @@ async function buildInvoicePdf(): Promise<Uint8Array> {
   return document.save();
 }
 
+async function buildFriendlyStatementPdf(): Promise<Uint8Array> {
+  const document = await PDFDocument.create();
+  const regular = await document.embedFont(StandardFonts.Helvetica);
+  const bold = await document.embedFont(StandardFonts.HelveticaBold);
+
+  document.setTitle("Declaração Amigável de Acidente Automóvel");
+  document.setAuthor("Becvort Mediação de Seguros");
+  document.setSubject("Colisão - documento sintético");
+
+  const page = document.addPage([595, 842]);
+  const line = makeWriter(page, regular, bold);
+
+  line("Declaração Amigável de Acidente Automóvel", 16, true);
+  line("");
+  line("Data: 12/01/2026");
+  line("Local: Avenida da Liberdade, Lisboa");
+  line("");
+  line("Condutor A", 12, true);
+  line("Nome: Marta Silva");
+  line("Matrícula: AA-12-BB");
+  line("Veículo: Renault Clio");
+  line("Assinatura: Marta Silva");
+  line("");
+  line("Condutor B", 12, true);
+  line("Nome: João Pereira");
+  line("Matrícula: 00-XX-00");
+  line("Veículo: Opel Corsa");
+  line("Assinatura: João Pereira");
+  line("");
+  line("Descrição: colisão traseira com danos na frente do veículo A.");
+  line("");
+  line("Documento sintético para demonstração. Sem dados reais.");
+
+  return document.save();
+}
+
 async function main() {
   const outputDirectory = path.join(
     process.cwd(),
@@ -126,7 +162,7 @@ async function main() {
 
   await mkdir(outputDirectory, { recursive: true });
 
-  const [policy, wrongPolicy, invoice] = await Promise.all([
+  const [policy, wrongPolicy, invoice, friendlyStatement] = await Promise.all([
     buildPolicyPdf({
       policyNumber: "AP-2024-88421",
       withClausesPage: true,
@@ -136,6 +172,7 @@ async function main() {
       withClausesPage: false,
     }),
     buildInvoicePdf(),
+    buildFriendlyStatementPdf(),
   ]);
 
   await Promise.all([
@@ -144,6 +181,10 @@ async function main() {
     writeFile(
       path.join(outputDirectory, "policy-wrong-number.pdf"),
       wrongPolicy,
+    ),
+    writeFile(
+      path.join(outputDirectory, "declaracao-amigavel.pdf"),
+      friendlyStatement,
     ),
     writeFile(
       path.join(outputDirectory, "damage-front.png"),

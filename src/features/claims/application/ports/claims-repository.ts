@@ -10,6 +10,53 @@ import type {
   UploadMime,
 } from "../../domain/document";
 
+export type ClientReplyContext = {
+  claim: {
+    id: string;
+    state: ClaimState;
+  };
+  hasFriendlyStatement: boolean;
+};
+
+export type ClientReplyJob =
+  | {
+      id: string;
+      step: "extract-document-pages";
+      payload: { documentId: string };
+      idempotencyKey: string;
+    }
+  | {
+      id: string;
+      step: "check-documents";
+      payload: { claimId: string };
+      idempotencyKey: string;
+    };
+
+export type AddReplyDocumentInput = {
+  claimId: string;
+  documentId: string;
+  filename: string;
+  mime: UploadMime;
+  sizeBytes: number;
+  storageKey: string;
+  now: Date;
+  event: {
+    id: string;
+    actor: string;
+    type: "CLIENT_REPLY_RECEIVED";
+    payload: Record<string, unknown>;
+    createdAt: Date;
+  };
+  jobs: ClientReplyJob[];
+};
+
+export type AddReplyDocumentResult =
+  | { status: "ADDED" }
+  | {
+      status: "SKIPPED";
+      reason: "NOT_AWAITING_REPLY" | "ALREADY_RECEIVED";
+    };
+
 export interface ClaimsRepositoryShape {
   findDetailById(id: string): Effect.Effect<ClaimDetail | null, AppError>;
   listSummaries(): Effect.Effect<ClaimSummary[], AppError>;
@@ -83,6 +130,12 @@ export interface ClaimsRepositoryShape {
     documentId: string;
     pageNumber: number;
   }): Effect.Effect<DocumentTextView | null, AppError>;
+  loadForClientReply(
+    claimId: string,
+  ): Effect.Effect<ClientReplyContext | null, AppError>;
+  addReplyDocument(
+    input: AddReplyDocumentInput,
+  ): Effect.Effect<AddReplyDocumentResult, AppError>;
 }
 
 export class ClaimsRepository extends Context.Service<

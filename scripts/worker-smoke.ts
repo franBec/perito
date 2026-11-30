@@ -36,18 +36,24 @@ process.env.LLM_MODE = "fixture";
 const { db, client } = await import("../src/db");
 const {
   agentRuns,
+  approvals,
   caseEvents,
   checklistItems,
   claims,
   documents,
   jobs,
+  outbox,
   policyClauses,
 } = await import("../src/db/schema");
 const { runEffect } = await import("../src/effect/runtime");
 const { enqueueJob } = await import("../src/features/jobs");
-const { createClaimFromPacket, transitionClaim } = await import(
-  "../src/features/claims"
-);
+const {
+  approveClientEmail,
+  createClaimFromPacket,
+  rejectClientEmail,
+  simulateClientReply,
+  transitionClaim,
+} = await import("../src/features/claims");
 const { runWorkerOnce } = await import("../src/worker/run");
 const { workerHandlers } = await import("../src/worker/handlers");
 
@@ -738,6 +744,346 @@ async function completePacketMovesChecklistToReady() {
   );
 }
 
+async function createDemoClaimForSmoke(emailSubject: string): Promise<string> {
+  const directory = path.resolve("assets", "demo-packet");
+  const packet = [
+    { filename: "policy.pdf", kind: "POLICY" as const },
+    { filename: "damage-front.png", kind: "PHOTO" as const },
+    { filename: "damage-rear.png", kind: "PHOTO" as const },
+    { filename: "invoice.pdf", kind: "INVOICE" as const },
+  ];
+  const files = await Promise.all(
+    packet.map(async (file) => ({
+      ...file,
+      data: new Uint8Array(await readFile(path.join(directory, file.filename))),
+    })),
+  );
+
+  const created = await runEffect(
+    createClaimFromPacket({
+      emailSubject,
+      policyNumber: "AP-2024-88421",
+      files,
+      limits: { maxFileBytes: 1024 * 1024, maxTotalBytes: 4 * 1024 * 1024 },
+      actor: "smoke",
+      now: new Date(),
+    }),
+  );
+
+  createdClaimIds.push(created.id);
+
+  return created.id;
+}
+
+async function drainWorker(prefix: string) {
+  for (;;) {
+    const result = await runWorkerOnce(
+      config(`${prefix}-${randomUUID()}`),
+      workerHandlers,
+    );
+
+    if (!result.processed) {
+      return;
+    }
+  }
+}
+
+async function clientEmailApprovalAndReplyFlow() {
+  const claimId = await createDemoClaimForSmoke("Smoke client email");
+
+  await drainWorker("smoke-email");
+
+  const [claimAfterChecklist] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+
+  assert(
+    claimAfterChecklist?.state === "DOCS_PENDING",
+    `expected DOCS_PENDING after the checklist, got ${claimAfterChecklist?.state}`,
+  );
+
+  const approvalRows = await db
+    .select()
+    .from(approvals)
+    .where(eq(approvals.claimId, claimId));
+  const approval = approvalRows[0];
+
+  assert(approvalRows.length === 1, `expected 1 approval, got ${approvalRows.length}`);
+  assert(approval !== undefined, "client email approval is missing");
+  assert(approval.type === "EMAIL_SEND", `unexpected approval type: ${approval.type}`);
+  assert(approval.status === "PENDING", `expected PENDING, got ${approval.status}`);
+  assert(
+    typeof approval.payload.subject === "string" &&
+      approval.payload.subject.startsWith("Pedido de documentos"),
+    `unexpected draft subject: ${String(approval.payload.subject)}`,
+  );
+  assert(
+    typeof approval.payload.body === "string" &&
+      approval.payload.body.includes("declaração amigável"),
+    "the draft does not request the declaração amigável",
+  );
+
+  const outboxBefore = await db
+    .select()
+    .from(outbox)
+    .where(eq(outbox.claimId, claimId));
+
+  assert(outboxBefore.length === 0, "an outbox row exists before approval");
+
+  const actor = "smoke-advisor@perito.pt";
+  const editedSubject = "Documentos em falta";
+  const editedBody =
+    "Bom dia,\n\nFalta a declaração amigável assinada por ambos os condutores.\n\nObrigado.";
+
+  const approved = await runEffect(
+    approveClientEmail({
+      claimId,
+      approvalId: approval.id,
+      subject: editedSubject,
+      body: editedBody,
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(approved.status === "APPROVED", `expected APPROVED, got ${approved.status}`);
+
+  const outboxRows = await db
+    .select()
+    .from(outbox)
+    .where(eq(outbox.claimId, claimId));
+
+  assert(outboxRows.length === 1, `expected 1 outbox row, got ${outboxRows.length}`);
+
+  const outboxRow = outboxRows[0];
+
+  assert(outboxRow !== undefined, "outbox row is missing");
+  assert(outboxRow.subject === editedSubject, "the edited subject was not preserved");
+  assert(outboxRow.body === editedBody, "the edited body was not preserved");
+  assert(outboxRow.status === "SENT", `expected SENT, got ${outboxRow.status}`);
+  assert(
+    outboxRow.providerMessageId?.startsWith("mock-") === true,
+    "the mock provider id is missing",
+  );
+
+  const [approvalAfter] = await db
+    .select()
+    .from(approvals)
+    .where(eq(approvals.id, approval.id));
+
+  assert(approvalAfter?.status === "APPROVED", "the approval was not marked APPROVED");
+  assert(approvalAfter?.decidedBy === actor, "the approval actor was not recorded");
+  assert(approvalAfter?.payload.body === editedBody, "the approval payload was not updated");
+
+  const approvedEvents = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(
+    approvedEvents.some(
+      (event) =>
+        event.type === "CLIENT_EMAIL_SENT" && event.actor === actor,
+    ),
+    "missing CLIENT_EMAIL_SENT event with the advisor actor",
+  );
+
+  const approvedAgain = await runEffect(
+    approveClientEmail({
+      claimId,
+      approvalId: approval.id,
+      subject: editedSubject,
+      body: editedBody,
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(
+    approvedAgain.status === "ALREADY_DECIDED",
+    `expected ALREADY_DECIDED, got ${approvedAgain.status}`,
+  );
+
+  const outboxAfterDoubleApprove = await db
+    .select()
+    .from(outbox)
+    .where(eq(outbox.claimId, claimId));
+
+  assert(
+    outboxAfterDoubleApprove.length === 1,
+    `double approve wrote ${outboxAfterDoubleApprove.length} outbox rows`,
+  );
+
+  const reply = await runEffect(
+    simulateClientReply({
+      claimId,
+      actor,
+      now: new Date(),
+      limits: { maxFileBytes: 1024 * 1024, maxTotalBytes: 4 * 1024 * 1024 },
+    }),
+  );
+
+  assert(reply.status === "ADDED", `expected ADDED, got ${reply.status}`);
+
+  await drainWorker("smoke-email-reply");
+
+  const [claimAfterReply] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+
+  assert(
+    claimAfterReply?.state === "READY",
+    `expected READY after the reply, got ${claimAfterReply?.state}`,
+  );
+
+  const replyDocuments = await db
+    .select()
+    .from(documents)
+    .where(eq(documents.claimId, claimId));
+
+  assert(
+    replyDocuments.filter((document) => document.kind === "FRIENDLY_STATEMENT")
+      .length === 1,
+    "the client reply document was not stored exactly once",
+  );
+
+  const checklistAfterReply = await db
+    .select()
+    .from(checklistItems)
+    .where(eq(checklistItems.claimId, claimId));
+  const friendlyStatement = checklistAfterReply.find(
+    (item) => item.itemKey === "FRIENDLY_STATEMENT",
+  );
+
+  assert(
+    friendlyStatement?.status === "PRESENT",
+    `expected friendly statement PRESENT, got ${friendlyStatement?.status}`,
+  );
+  assert(
+    checklistAfterReply.every(
+      (item) => !item.required || item.status === "PRESENT",
+    ),
+    "a required checklist item is still not present",
+  );
+
+  const replyEvents = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(
+    replyEvents.some(
+      (event) =>
+        event.type === "CLIENT_REPLY_RECEIVED" && event.actor === actor,
+    ),
+    "missing CLIENT_REPLY_RECEIVED event with the advisor actor",
+  );
+
+  const replyAgain = await runEffect(
+    simulateClientReply({
+      claimId,
+      actor,
+      now: new Date(),
+      limits: { maxFileBytes: 1024 * 1024, maxTotalBytes: 4 * 1024 * 1024 },
+    }),
+  );
+
+  assert(
+    replyAgain.status === "SKIPPED",
+    `expected SKIPPED for a repeated reply, got ${replyAgain.status}`,
+  );
+
+  const replyDocumentsAgain = await db
+    .select()
+    .from(documents)
+    .where(eq(documents.claimId, claimId));
+
+  assert(
+    replyDocumentsAgain.filter(
+      (document) => document.kind === "FRIENDLY_STATEMENT",
+    ).length === 1,
+    "a repeated reply stored a second friendly statement",
+  );
+}
+
+async function clientEmailRejectFlow() {
+  const claimId = await createDemoClaimForSmoke("Smoke client email reject");
+
+  await drainWorker("smoke-email-reject");
+
+  const [approval] = await db
+    .select()
+    .from(approvals)
+    .where(eq(approvals.claimId, claimId));
+
+  assert(approval !== undefined, "client email approval is missing");
+
+  const actor = "smoke-advisor@perito.pt";
+  const reason = "Pedido ao cliente desnecessário para este caso.";
+
+  const rejected = await runEffect(
+    rejectClientEmail({
+      claimId,
+      approvalId: approval.id,
+      reason,
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(rejected.status === "REJECTED", `expected REJECTED, got ${rejected.status}`);
+
+  const [claimAfterReject] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+
+  assert(
+    claimAfterReject?.state === "NEEDS_HUMAN",
+    `expected NEEDS_HUMAN, got ${claimAfterReject?.state}`,
+  );
+
+  const [approvalAfter] = await db
+    .select()
+    .from(approvals)
+    .where(eq(approvals.id, approval.id));
+
+  assert(approvalAfter?.status === "REJECTED", "the approval was not marked REJECTED");
+  assert(approvalAfter?.reason === reason, "the rejection reason was not stored");
+  assert(approvalAfter?.decidedBy === actor, "the rejection actor was not recorded");
+
+  const outboxRows = await db
+    .select()
+    .from(outbox)
+    .where(eq(outbox.claimId, claimId));
+
+  assert(outboxRows.length === 0, "a rejected email wrote an outbox row");
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLIENT_EMAIL_REJECTED" && event.actor === actor,
+    ),
+    "missing CLIENT_EMAIL_REJECTED event with the advisor actor",
+  );
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLAIM_STATE_CHANGED" &&
+        event.payload.from === "DOCS_PENDING" &&
+        event.payload.to === "NEEDS_HUMAN",
+    ),
+    "missing DOCS_PENDING -> NEEDS_HUMAN event",
+  );
+}
+
 const cases: readonly [string, () => Promise<void>][] = [
   ["broken PDF dead-letters and the worker survives", brokenPdfDeadLettersAndWorkerSurvives],
   ["echo completes", echoCompletes],
@@ -756,6 +1102,11 @@ const cases: readonly [string, () => Promise<void>][] = [
     "complete packet moves the checklist to READY",
     completePacketMovesChecklistToReady,
   ],
+  [
+    "client email approval sends exactly one outbox row and the reply resumes",
+    clientEmailApprovalAndReplyFlow,
+  ],
+  ["client email rejection hands the claim to a human", clientEmailRejectFlow],
 ];
 
 async function main() {
