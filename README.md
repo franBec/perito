@@ -1,273 +1,228 @@
 # Perito
 
-The claims desk that shows its work.
+**The claims desk that shows its work.**
 
-Perito is an AI claims operator for insurance advisors. It reads a claim packet, extracts the facts with page citations, checks the policy, finds missing evidence, drafts the client message, fills the claim form and stops for a human before anything leaves the desk.
+An AI operator for an insurance advisor: upload an auto claim packet and Perito reads it, extracts the facts with page citations, checks the policy, finds the missing document, drafts the client email, pre-checks coverage against policy clauses, fills the claim form with field-level provenance, and files the claim through a mock insurer gateway. It stops for a human before anything leaves the desk.
+
+**[Live demo →](https://perito.pollito.tech)** · `demo@perito.pt` / `PASS123`
+**Walkthrough video (1:45):** {{VIDEO_URL}}
 
 Built for the **FRANK Winter 2026 hackathon**, Software Engineer challenge.
 
-## Context
+![Claim detail](docs/screenshots/claim-detail.png)
 
-FRANK builds an AI operator for insurance advisors. The hackathon brief asks for a full-stack app with an agent that completes an insurance task end to end, shows the agent infrastructure, and ships with evaluations and logs.
+---
 
-Perito focuses on one task: **auto claim intake and filing for a broker**.
+## The problem
 
-Demo flow:
+A broker handles an auto claim by hand: read the email and attachments, retype the facts into the form, check the policy for coverage and the franquia, notice the client forgot the accident statement, write the client in Portuguese, wait for the reply, fill the PDF, submit to the insurer portal, chase the reference.
 
-1. Advisor uploads a claim email, policy PDF, photos and invoice.
-2. Agent extracts fields with page citations and matches the policy.
-3. Agent checks the insurer document checklist and finds a missing document.
-4. Agent drafts a PT-PT client email. Advisor edits and approves it.
-5. Client reply arrives. The case resumes.
-6. Agent checks coverage, franquia and exclusions against policy clauses.
-7. Agent fills the claim form PDF with field-level provenance.
-8. Advisor approves submission.
-9. Mock insurer gateway fails once. Worker retries with the same idempotency key, then succeeds.
-10. Timeline shows every step, tool call, retry, cost and approval.
+Hours of work, no audit trail, and the parts that matter — coverage, deadlines, what the client was told — live in someone's head. AI assistants help with the writing. They cannot run the process.
 
-The app is deployed as a synthetic demo. No real client data.
+## What the agent does
 
-## Status
+One claim type, one fictional insurer, explicit states:
 
-Claim intake, PDF text extraction, citation-backed fact extraction, policy match, the document checklist, the client email approval gate, the coverage pre-check and the claim form fill work. What works today:
-
-- Next.js 16 App Router, Tailwind 4, shadcn dashboard shell.
-- Better Auth email/password login with a seeded demo advisor.
-- Dedicated Postgres 17 via Docker Compose, plus a separate `perito_e2e` database.
-- Drizzle schema and migrations for auth and claim domain tables.
-- Effect 4 `ManagedRuntime`, `Db` service, typed errors, health route.
-- Standard error boundary: `ActionResult` for actions, RFC 9457 problem responses for routes.
-- Hexagonal layer rules enforced by `dependency-cruiser` and policy tests.
-- Durable Postgres job queue and worker with leases, retries and dead-letter.
-- Claim packet upload with local document storage, PDF page text, and a document viewer route.
-- LLM claim fact extraction with page citations, confidence badges, repair/fallback and a per-call trace.
-- Deterministic policy match by policy number, NIF or name + plate, with `UNMATCHED_POLICY` escalation.
-- Coverage clause map with exact quotes, page citations and a policy card on the claim page.
-- Config-driven Atlântica document checklist with present/missing/invalid/needs-review items, evidence links and `DOCS_PENDING`.
-- Deterministic PT-PT client email draft, edit/approve/reject with a required reason, a mock outbox row written only after approval, and a simulated client reply that resumes the checklist to `READY`.
-- Citation-backed coverage pre-check with stored policy clause links, franquia and notification deadline, plus hard escalation rules for injury, unmatched policy, exclusions, low confidence, unsupported claim types, prompt injection and missing clauses.
-- Coverage and escalation cards on the claim page, always labelled "Pre-check for advisor review".
-- Deterministic Atlântica claim form fill with `pdf-lib`: a committed AcroForm template, one filled PDF per claim, field-level provenance (extracted fact, policy record, client record, computed or advisor input) and a claim-scoped preview/download route.
-- Advisor input on the form card for the missing fields; the claim only reaches `FORM_FILLED` once every required field is present.
-- Submission through the mock Atlântica gateway: a `CLAIM_SUBMIT` approval gate, one receipt per claim, worker retry on a forced 503 with the same idempotency key, a non-retryable 400 that hands the claim to a human, and a receipt card with the gateway, timestamp, reference and attempt count.
-- Case timeline, per-run trace page and metadata-only trace JSON. Every claim has a SHA-256 `case_events` chain with a tail anchor, an audit badge and an authenticated audit page/route.
-- Synthetic eval suite: 18 cases through the real pipeline, `eval_runs`/`eval_cases`/`eval_results`, field accuracy, checklist F1, escalation precision/recall, pass rate, latency and cost, with the latest run on `/evals`.
-- Real `/approvals` queue for pending client emails and submission approvals, oldest first, with age/SLA, a stale badge and inline approve/reject.
-- `/handover` queue for every reason the agent stops: reason, detail, evidence links (facts, policy clauses, trace, timeline), a recommended next step, age/SLA, assign and resolve.
-- Audited resolve and resume: re-run facts, assign a policy, re-run coverage, record an advisor coverage decision, redraft the client email, or revise a failed submission. Each decision writes the resolution, the claim transition, the case events and the next job in one transaction.
-- Four seeded adversarial cases (injury, exclusion, unmatched policy, prompt injection) built from real documents, facts and clauses; the worker produces the escalation and the trace.
-- `/settings` demo controls: a one-transaction reset that restores the seeded rows and clears demo uploads while keeping the eval history, a one-click demo packet, a simulated client reply, the submission outage gate and the latest eval status. The reset and `POST /api/demo/reset` require `DEMO_RESET_TOKEN`; the published demo password alone cannot wipe the workspace.
-- Claim cards refresh themselves while the worker owns the claim, so a demo does not need a manual reload.
-- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email, the coverage pre-check, the claim form fill, the submission, the timeline/audit/trace flow, the eval dashboard, the approvals queue, the handover queue and the demo controls.
-- Production Dockerfile, Compose stack and Coolify deploy workflow.
-- English UI, PT-PT client communications.
-
-Next: demo reset and demo controls.
-
-## Tech stack
-
-- **Framework**: Next.js 16.4.6, React 19, App Router
-- **Language**: TypeScript 5.9
-- **UI**: Tailwind CSS 4, shadcn/ui dashboard block
-- **Database**: Postgres 17, Drizzle ORM 0.45
-- **Auth**: Better Auth 1.7 with Drizzle adapter, email/password, scrypt, database sessions
-- **Effect**: Effect 4.1 LTS, `ManagedRuntime`, typed errors, retries, dependency injection
-- **LLM**: Vercel AI SDK 7 with OpenRouter
-  - Primary: `deepseek/deepseek-v4.1-flash`
-  - Fallback/drafting: `z-ai/glm-5.3-flash`
-- **Documents**: `unpdf` for PDF text, `pdf-lib` for form filling
-- **Tests**: Vitest 5, `@effect/vitest`, Playwright 1.65 + `playwright-bdd`
-- **Deploy**: Docker, Docker Compose, Coolify, GitHub Actions
-
-## Quick start
-
-Requirements: Node 24+, pnpm 12+, Docker.
-
-```bash
-cp .env.example .env
+```
+RECEIVED → TRIAGED → MATCHED → DOCS_CHECKED → DOCS_PENDING → READY
+        → COVERAGE_CHECKED → FORM_FILLED → AWAITING_APPROVAL → SUBMITTED
 ```
 
-Set `BETTER_AUTH_SECRET` to a long random string. `DEMO_PASSWORD` is the shared demo password.
+1. **Reads** the PDFs and extracts nine fields, each with a page citation and a confidence score. NIF, email, phone and plate are redacted before any model call and restored after.
+2. **Matches** the policy deterministically: policy number, then NIF, then name + plate. A key that is present but unknown escalates instead of guessing.
+3. **Checks** the Atlântica document checklist and names the missing item.
+4. **Drafts** the client email in PT-PT and **stops**. The advisor edits, approves, or rejects with a reason.
+5. **Resumes** when the client reply arrives, re-checks the checklist, and re-runs the dependent steps.
+6. **Pre-checks coverage** against stored policy clauses, with the franquia, the notification deadline and cited clauses. Injury, exclusion, unmatched policy, low confidence, unsupported claim types and prompt injection stop the case before or after the model call.
+7. **Fills** the claim form PDF with provenance per field: cited fact, policy record, client record, computed value, or advisor input.
+8. **Submits** after a second human approval. A forced 503 is retried with the same idempotency key and produces one receipt, never two.
+9. **Stops** anywhere it is unsure and lands the claim in `/handover` with the reason, the evidence and the recommended action.
+10. **Records** everything: a hash-chained case timeline, a per-run trace with call cost and latency, and an eval dashboard.
 
-```bash
-pnpm install
-pnpm db:up
-pnpm db:migrate
-pnpm db:seed
-pnpm dev
-```
+## Try it in three minutes
 
-Open [http://localhost:3000](http://localhost:3000). Use `demo@perito.pt` and the `DEMO_PASSWORD` value.
+1. Open the live link and log in.
+2. `/settings` → **Load demo packet** (or **Reset demo data** first).
+3. The claim page advances by itself. Open the facts table and click a citation chip — it opens the cited page of the PDF.
+4. The checklist finds the missing accident statement. Approve the drafted email.
+5. **Simulate client reply**. The checklist clears and the coverage pre-check runs.
+6. Read the coverage card: verdict, franquia, deadline, cited clauses, confidence. The rule is printed on the card: _"Pre-check for advisor review. Perito does not give final advice; the advisor decides."_
+7. The form card asks for the two fields the packet never carried. Fill them, save, open the PDF.
+8. **Request submission approval → approve.** The mock gateway returns 503, the worker retries, the receipt appears with two attempts.
+9. `/handover` holds the four seeded adversarial cases. `/evals` shows the last eval run. `/claims/<id>/timeline` shows the hash chain.
 
-Useful commands:
+## Screenshots
 
-```bash
-pnpm dev          # Next.js dev server
-pnpm build        # production build
-pnpm start        # production server
-pnpm lint         # ESLint
-pnpm format       # prettier --write
-pnpm format:check # prettier --check
-pnpm typegen      # generate Next route types
-pnpm typecheck    # tsc --noEmit
-pnpm test         # unit + architecture policy
-pnpm test:unit
-pnpm test:arch
-pnpm test:bdd     # Playwright BDD on port 3100
-pnpm test:bdd:prod # production smoke against PW_BASE_URL
-pnpm test:worker  # real-DB worker smoke
-pnpm evals:build  # regenerate eval fixtures and ground truth
-pnpm eval:mock    # fixture eval suite, no network
-pnpm eval         # live OpenRouter eval, manual
-pnpm verify       # format + lint + typegen + typecheck + arch + unit
-pnpm verify:full  # verify + build + test DB reset + worker smoke + eval + BDD
-pnpm db:up        # start local Postgres on :5433
-pnpm db:down      # stop local Postgres
-pnpm db:generate  # generate Drizzle migration
-pnpm db:migrate   # apply migrations
-pnpm db:seed      # create/update the demo advisor
-pnpm db:studio    # Drizzle Studio
-pnpm db:test:create
-pnpm db:test:reset
-pnpm feature:branch "slug"
-pnpm fix:branch "slug"
-pnpm record:flow @flow:name
-```
+| Facts with citations                 | Coverage pre-check                         |
+| ------------------------------------ | ------------------------------------------ |
+| ![Facts](docs/screenshots/facts.png) | ![Coverage](docs/screenshots/coverage.png) |
 
-Architecture and workflow: `docs/architecture.md` and `docs/pr-workflow.md`.
-Deployment: `docs/coolify.md`.
+| Handover queue                             | Evals                                |
+| ------------------------------------------ | ------------------------------------ |
+| ![Handover](docs/screenshots/handover.png) | ![Evals](docs/screenshots/evals.png) |
 
-## Workflow
+| Claim form                         | Submission receipt                             |
+| ---------------------------------- | ---------------------------------------------- |
+| ![Form](docs/screenshots/form.png) | ![Submission](docs/screenshots/submission.png) |
 
-`main` is protected. Every change lands through a PR and the `ci-gate` check.
+---
 
-- `feature/<epoch>-<slug>`: full PR template, Mermaid flow diagrams, recording, full BDD.
-- `fix/<epoch>-<slug>`: short PR body, `verify` plus smoke BDD.
-- Markdown-only changes: `ci-gate` passes without the heavy jobs.
+## Design decisions
 
-Start a branch with `pnpm feature:branch "slug"` or `pnpm fix:branch "slug"`.
+The choices a reviewer should argue with:
+
+**Postgres is the durability layer, not the runtime.** Every step is a `jobs` row with a lease, an attempts counter and a dead-letter sink. Effect orchestrates the work in-process; it never owns the queue. Restart the process and the claim continues.
+
+**Deterministic core, LLM at the edges.** The state machine, the policy match, the checklist, the email copy, the form fill and the submission are plain TypeScript. Only three steps call a model, each with a Zod schema, a prompt version and a fixed budget: primary, one corrective primary, one fallback, then escalate. There is no free-form agent loop with side effects.
+
+**No tool-loop theatre.** The roadmap called for `assess_coverage` as a tool loop over `get_policy_clauses` and `get_client_history`. Both inputs are already in Postgres, so they are deterministic inputs, not tool calls — one bounded call follows. That is why there is no `tool_calls` table: `agent_steps` records the boundary that exists.
+
+**Citations are validated, not trusted.** Every quote is resolved against the stored page text after whitespace and case normalisation. A fabricated or paraphrased quote triggers a repair call, then a fallback, then an escalation. A null value must carry confidence 0 and no citation.
+
+**Human gates are states.** `EMAIL_SEND` and `CLAIM_SUBMIT` are approval rows, and the claim cannot skip them. The email's outbox row is written inside the approval transaction, so a crash cannot send without a decision. Submission is different on purpose: the server action writes the row and the job, and the worker calls the gateway. A slow gateway must never block a human decision, and a retry must survive a deploy.
+
+**Idempotency is structural.** Every outbound effect has a key. Retries reuse it. The mock gateway returns the same reference for the same key, and `submissions.claim_id` is unique: one claim, one receipt, even after the forced 503.
+
+**Resume keeps the key.** A resolved escalation appends `:resume:{escalationId}` to the original job key. No random suffixes, so a duplicate delivery is still recognisable as a duplicate.
+
+**The audit chain is tamper-evident, not tamper-proof.** `case_events` carries `seq`, `prev_hash`, `hash` and `hash_version` (`sha256/v1`). One helper is the only place allowed to insert an event, and an architecture test enforces it. The chain detects a modified row, an interior deletion and a deleted tail. A database-level attacker who rewrites the whole chain is out of scope, and this README says so.
+
+**Auth stays outside Effect.** The Better Auth session is read at the Next.js boundary; plain data goes into Effects. No ambient session in a use case, no Effect type in a component.
+
+## Engineering guardrails
+
+The rules are mechanical, so a wrong layer fails CI instead of review:
+
+- **Hexagonal dependencies** enforced by `dependency-cruiser`: `domain` imports no React, Next, Effect, Drizzle or DB; `ui` imports no adapters; the worker imports no Drizzle and no feature adapters.
+- **22 architecture-policy tests** in `tests/policy` on top of the layer rules: no direct `case_events` insert outside the audit helper, no `runEffect` in a page or a server action, no Effect types in `.tsx`, no prompt text in `agent_steps`, no database row shape in a DTO.
+- **Zod at every boundary.** One schema layer for forms, server actions, AI SDK output and route bodies. Effect Schema is deliberately not mixed in.
+- **Errors mapped once.** `ActionResult<T>` for actions, RFC 9457 `application/problem+json` for routes. No cause, stack or database message reaches the UI.
+- **Prompt regression guard.** A test pins the three system prompts by version and hash. A prompt change fails CI until the version is bumped, so prompt quality is measured by the eval, not by vibes.
+- **`pnpm verify`** = format check, lint, typegen, typecheck, architecture policy, unit. **`pnpm verify:full`** adds build, a test-database reset, the worker smoke, the eval suite and 28 Playwright BDD scenarios.
+
+## Evidence
+
+Latest eval run, fixture mode, on the real worker pipeline:
+
+| Metric                        | Value                       |
+| ----------------------------- | --------------------------- |
+| Pass rate                     | 18/18                       |
+| Field accuracy                | 100% (162/162 scored facts) |
+| Checklist F1                  | 1.000 (15 cases)            |
+| Escalation precision / recall | 1.000 / 1.000               |
+| Average latency               | 328 ms per case             |
+| Average cost                  | $0.0000 (fixture mode)      |
+
+| Signal                                                                                                                                           | Where                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| 18 case categories: 6 clean, 3 missing documents, 2 injury, 2 policy mismatch, 2 exclusion, 1 prompt injection, 1 unsupported type, 1 broken PDF | `/evals`, `docs/evals.md`                 |
+| 28 BDD scenarios over 17 feature files                                                                                                           | `e2e/features`                            |
+| 63 unit and adapter test files                                                                                                                   | `src/**/*.test.ts`                        |
+| 22 architecture-policy tests                                                                                                                     | `tests/policy`                            |
+| 15 migrations, 23 domain tables                                                                                                                  | `drizzle/`                                |
+| Hash-chain verifier                                                                                                                              | `pnpm audit:chain`                        |
+| Trace JSON, metadata only                                                                                                                        | `GET /api/claims/[id]/runs/[runId]/trace` |
+
+Evals are honest about mode. `pnpm eval:mock` is fixture mode, zero cost, run in CI. `pnpm eval` is live OpenRouter, manual and paid. The dashboard labels the mode, and the fixture cost is never presented as a live cost.
 
 ## Architecture
 
-```text
-Next.js App Router
-├── /                  public landing
-├── /login             Better Auth demo gate
-├── /dashboard         protected shell
-├── /claims            claim list and case detail
-├── /claims/new        claim packet intake
-├── /approvals         human gates
-├── /evals             eval runs and metrics
-└── /api
-    ├── /auth/[...all] Better Auth handler
-    ├── /claims        multipart claim intake
-    └── /health        Effect + Postgres health check
-
-Server layer
-├── Better Auth        session, scrypt password, DB sessions
-├── Drizzle            domain schema and queries
-├── Effect services    Db, LLM, storage, email, insurer, clock, logger
-├── Worker             Postgres-backed state machine
-└── AI SDK             OpenRouter models, Zod tools, structured output
+```mermaid
+flowchart LR
+  UI[Next.js App Router] -->|server actions| UC[use cases · Effect]
+  UC --> PG[(Postgres)]
+  UC -->|insert jobs| PG
+  W[[worker loop]] -->|claim with lease| PG
+  W --> H[step handlers]
+  H --> LLM[bounded LLM calls]
+  H --> DOC[unpdf · pdf-lib]
+  H --> GW[email · insurer gateways]
+  H --> PG
+  PG --> AUD[case_events hash chain]
 ```
 
-Design decisions:
+```text
+src/features/
+  claims/    domain · application · adapters · ui
+  llm/       port, fixture adapter, OpenRouter adapter
+  email/     port, mock gateway
+  insurer/   port, mock gateway, receipt ids
+  evals/     dataset, scoring, runner
+  jobs/      queue, lease, retry, dead-letter
+src/effect/  runtime, Db, Clock, Logger
+src/worker/  loop, handlers, config
+src/composition/app-layer.ts   the only port → adapter binding
+```
 
-- **Postgres is the source of truth for durability.** Effect orchestrates work; it is not the queue. Queued steps survive restarts.
-- **Deterministic core, LLM at the edges.** The state machine is explicit. LLM calls are bounded steps with Zod input/output.
-- **Human gates are states, not prompts.** Client email send and claim submission require approval.
-- **Every effect is idempotent.** Retries reuse idempotency keys and never duplicate a submission.
-- **Zod at the AI SDK boundary.** Effect Schema is not mixed into LLM tools; AI SDK expects Zod.
-- **Auth stays outside Effect.** Read the Better Auth session at the Next.js boundary and pass plain data into Effects.
+Routes:
 
-## Data model
+```text
+/                 landing
+/login            demo gate
+/dashboard        overview
+/claims           list           /claims/new   intake
+/claims/[id]      case detail    /timeline     hash-chained events
+/claims/[id]/runs/[runId]        trace viewer  /audit  audit page
+/approvals        pending human gates
+/handover         every case the agent stopped
+/evals            latest eval run
+/settings         demo controls
+/api/claims       multipart intake
+/api/health       Effect + Postgres health probe
+```
 
-Implemented domain tables:
+## Stack
 
-- `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`
-- `extractions`, `policy_clauses`, `checklist_items`
-- `approvals`, `outbox`
-- `coverage_assessments`, `coverage_assessment_clauses`, `escalations`
-- `form_fields`, `submissions`
-- `case_events` with `seq`, `prev_hash`, `hash` and `hash_version`
-- `agent_runs`, `agent_steps`, `llm_calls`, `jobs`
-- `eval_runs`, `eval_cases`, `eval_results`
+Next.js 16.4 App Router · React 19 · TypeScript 5.9 · Tailwind 4 · shadcn/ui · Postgres 17 · Drizzle 0.45 · Better Auth 1.7 · Effect 4.1 LTS · AI SDK 7 with OpenRouter (`deepseek-v4.1-flash` primary, `glm-5.3-flash` fallback) · `unpdf` · `pdf-lib` · Vitest 5 · Playwright + `playwright-bdd` · Docker Compose · Coolify · GitHub Actions.
 
-Planned domain tables:
-
-- `memories`
-
-The roadmap's `tool_calls` is stale: deterministic steps are `agent_steps`. Add `tool_calls` only when a real LLM tool boundary exists.
-
-Auth tables are generated in `src/db/auth-schema.ts`. Do not hand-edit them; regenerate with `pnpm auth:generate` after changing the Better Auth config.
-
-## Auth
-
-- Better Auth email/password only. No social providers, email verification, password reset, 2FA or admin plugin.
-- One seeded demo advisor: `demo@perito.pt`, display name `Franco Becvort`.
-- Login UI is one password field; the email is fixed.
-- `nextCookies()` sets cookies from server actions.
-- The protected `(app)` layout validates the session. There is intentionally no `proxy.ts` in v1.
-- `DEMO_PASSWORD` is used by the seed script. Better Auth stores a scrypt hash in the `account` table.
-- Rotate `BETTER_AUTH_SECRET` to invalidate all sessions.
-
-## Adapters
-
-Both are mock-first so the demo is safe:
-
-- `EmailGateway`: mock-first. The approval transaction writes the `outbox` row; the mock gateway returns a receipt and never touches the network. A Resend adapter can be added behind `EMAIL_GATEWAY=resend`; the mode currently fails fast at composition.
-- `InsurerGateway`: returns receipts and can simulate a 503 for the retry demo. Real insurer integrations are out of scope.
-
-## Evaluations
-
-The eval suite runs 18 synthetic claims through the real worker pipeline. It
-covers:
-
-- 6 clean auto claims
-- 3 missing-document claims
-- 2 injury escalations
-- 2 policy mismatches
-- 2 exclusion matches
-- 1 prompt injection inside a document
-- 1 unsupported claim type
-- 1 broken PDF
-
-Metrics: field accuracy, checklist F1, escalation precision/recall, end-to-end
-pass rate, average latency and average cost. The latest run renders on `/evals`
-with a per-case table and failure reasons.
+## Run it locally
 
 ```bash
-pnpm evals:build  # deterministic fixtures + committed ground truth
-pnpm eval:mock    # fixture LLM, test database, no network
-pnpm eval         # live OpenRouter, manual
+cp .env.example .env      # set BETTER_AUTH_SECRET
+pnpm install
+pnpm db:up                # Postgres 17 on :5433
+pnpm db:migrate && pnpm db:seed
+pnpm worker               # terminal 2: the job worker
+pnpm dev                  # → http://localhost:3000
 ```
 
-`pnpm eval:mock` runs in CI before BDD. `pnpm eval` is manual because it costs
-money. Fixture cost is zero and the page labels the mode. The dataset, scoring
-formulas, retention and prompt-regression guard are documented in
-[`docs/evals.md`](docs/evals.md).
+The web app and the worker share one composition root and one Postgres. The worker is a separate process, so HTTP latency never couples to job execution, and one image serves both commands.
 
-## Deployment
+```bash
+pnpm verify        # format, lint, typegen, typecheck, arch policy, unit
+pnpm verify:full   # + build, DB reset, worker smoke, eval, BDD
+pnpm eval:mock     # 18 synthetic claims, fixture LLM, no network
+pnpm test:bdd      # Playwright on :3100 against a dedicated database
+```
 
-Target: Coolify on the existing VPS, domain `perito.pollito.tech`.
+Full command list: `package.json`. Architecture: `docs/architecture.md`. Deploy: `docs/coolify.md`. PR process: `docs/pr-workflow.md`.
 
-Compose services:
+## Demo mode
 
-- `db` — dedicated Postgres 17, private network, own volume
-- `web` — Next.js, port 3000
-- `worker` — Effect worker, no public port (Slice 2)
+`/settings` holds the demo controls: reset to the seeded state in one transaction, load the committed packet, simulate the client reply, jump to the submission gate with the forced outage, and the eval status.
 
-The runbook lives in `docs/coolify.md`. Docker builds the Next standalone image;
-the entrypoint runs migrations and the demo seed. GitHub Actions triggers
-Coolify after `ci-gate`, then runs a production smoke. Coolify auto-deploy
-stays off. No SSH is required.
+Reset deletes only non-eval claims, restores the five seeded cases and appends their audit events through the same hash helper as production. It requires `DEMO_RESET_TOKEN` when one is configured; without it, production disables the reset and development stays open. `POST /api/demo/reset` is token-only in every environment.
+
+## Limits
+
+Stated plainly, because the demo is judged on what is real:
+
+- **Mock third parties.** Email and the insurer gateway are adapters selected by env. `EMAIL_GATEWAY=resend` throws at composition instead of pretending.
+- **No OCR.** Text PDFs only. A scanned packet yields empty page text, and the pipeline says so.
+- **One claim type, one insurer.** Auto collision, Atlântica Seguros. Not a multi-tenant product.
+- **Coverage is a pre-check.** Cited, confidence-scored, advisor-decided. Not insurance advice and not a final decision.
+- **Fixture LLM exists for tests.** Deterministic and schema-validated, so CI runs key-free. Live mode uses OpenRouter and pays per call.
+- **Eval metrics in this README are fixture mode.** Live mode is manual, because it costs money and the prompt quality is not something CI should gate on.
+- **Roadmap items are marked as such.** `memories` is planned, not shipped. Nothing here is a feature flag away from existing.
 
 ## License
 
 MIT. See [LICENSE](./LICENSE).
 
-You can use, modify and redistribute this project, including commercially, as long as the copyright notice and permission notice stay with substantial copies. Credit: **Franco Becvort**.
+You can use, modify and redistribute this project, including commercially, as long as the copyright notice and permission notice stay with substantial copies.
+
+Built by [Franco Becvort](https://pollito.dev).
 
 ## Disclaimer
 
-Perito is a hackathon demo. It is not insurance advice, not a licensed claims handler, and not connected to a real insurer. All documents and people are synthetic.
+Hackathon demo. Not insurance advice, not a licensed claims handler, not connected to a real insurer. Every document, person and policy is synthetic.
