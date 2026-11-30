@@ -4,8 +4,11 @@ import { revalidatePath } from "next/cache";
 
 import {
   approveClientEmail,
+  approveSubmission,
   regenerateClaimForm,
   rejectClientEmail,
+  rejectSubmission,
+  requestSubmissionApproval,
   saveClaimFormInputs,
   simulateClientReply,
 } from "@/features/claims";
@@ -117,6 +120,74 @@ export async function regenerateClaimFormAction(input: {
   const result = await runAction(
     regenerateClaimForm({
       claimId: input.claimId,
+      now: new Date(),
+    }),
+  );
+
+  if (result.ok) {
+    revalidatePath(`/claims/${input.claimId}`);
+  }
+
+  return result;
+}
+
+export async function requestSubmissionApprovalAction(input: {
+  claimId: string;
+}) {
+  const session = await requireSession();
+
+  const result = await runAction(
+    requestSubmissionApproval({
+      claimId: input.claimId,
+      actor: session.user.email,
+      now: new Date(),
+    }),
+  );
+
+  if (result.ok) {
+    revalidatePath(`/claims/${input.claimId}`);
+  }
+
+  return result;
+}
+
+export async function approveSubmissionAction(input: {
+  claimId: string;
+  approvalId: string;
+  simulateOutage: boolean;
+}) {
+  const session = await requireSession();
+
+  const result = await runAction(
+    approveSubmission({
+      claimId: input.claimId,
+      approvalId: input.approvalId,
+      simulateOutage: input.simulateOutage,
+      actor: session.user.email,
+      now: new Date(),
+    }),
+  );
+
+  if (result.ok) {
+    revalidatePath(`/claims/${input.claimId}`);
+  }
+
+  return result;
+}
+
+export async function rejectSubmissionAction(input: {
+  claimId: string;
+  approvalId: string;
+  reason: string;
+}) {
+  const session = await requireSession();
+
+  const result = await runAction(
+    rejectSubmission({
+      claimId: input.claimId,
+      approvalId: input.approvalId,
+      reason: input.reason,
+      actor: session.user.email,
       now: new Date(),
     }),
   );

@@ -75,7 +75,7 @@ export const checklistItemStatusEnum = pgEnum(
   checklistItemStatusValues,
 );
 
-export const approvalTypeValues = ["EMAIL_SEND"] as const;
+export const approvalTypeValues = ["EMAIL_SEND", "CLAIM_SUBMIT"] as const;
 
 export const approvalTypeEnum = pgEnum("approval_type", approvalTypeValues);
 
@@ -93,6 +93,18 @@ export const approvalStatusEnum = pgEnum(
 export const outboxStatusValues = ["QUEUED", "SENT", "FAILED"] as const;
 
 export const outboxStatusEnum = pgEnum("outbox_status", outboxStatusValues);
+
+export const submissionStatusValues = [
+  "PENDING",
+  "RETRYING",
+  "SUBMITTED",
+  "FAILED",
+] as const;
+
+export const submissionStatusEnum = pgEnum(
+  "submission_status",
+  submissionStatusValues,
+);
 
 const timestamps = () => ({
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -392,5 +404,41 @@ export const outbox = pgTable(
     ),
     uniqueIndex("outbox_approval_id_idx").on(table.approvalId),
     uniqueIndex("outbox_idempotency_key_idx").on(table.idempotencyKey),
+  ],
+);
+
+export const submissions = pgTable(
+  "submissions",
+  {
+    id: text("id").primaryKey(),
+    claimId: text("claim_id")
+      .notNull()
+      .references(() => claims.id, { onDelete: "cascade" }),
+    approvalId: text("approval_id")
+      .notNull()
+      .references(() => approvals.id, { onDelete: "cascade" }),
+    gateway: text("gateway").notNull(),
+    status: submissionStatusEnum("status").default("PENDING").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    formDocumentId: text("form_document_id").notNull(),
+    formSha256: text("form_sha256").notNull(),
+    simulateOutage: boolean("simulate_outage").default(false).notNull(),
+    attempts: integer("attempts").default(0).notNull(),
+    reference: text("reference"),
+    lastError: text("last_error"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex("submissions_claim_id_uq").on(table.claimId),
+    uniqueIndex("submissions_approval_id_uq").on(table.approvalId),
+    uniqueIndex("submissions_idempotency_key_uq").on(table.idempotencyKey),
+    uniqueIndex("submissions_reference_uq").on(table.reference),
+    index("submissions_status_idx").on(table.status),
+    foreignKey({
+      columns: [table.claimId, table.formDocumentId],
+      foreignColumns: [documents.claimId, documents.id],
+      name: "submissions_claim_form_fk",
+    }).onDelete("cascade"),
   ],
 );

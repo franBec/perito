@@ -12,10 +12,13 @@ import { ClaimsRepositoryLive } from "@/features/claims/adapters/persistence/cla
 import { CoverageRepositoryLive } from "@/features/claims/adapters/persistence/coverage-repository";
 import { PolicyClausesRepositoryLive } from "@/features/claims/adapters/persistence/policy-clauses-repository";
 import { PolicyMatchRepositoryLive } from "@/features/claims/adapters/persistence/policy-match-repository";
+import { SubmissionRepositoryLive } from "@/features/claims/adapters/persistence/submission-repository";
 import { PdfLibClaimFormFillerLive } from "@/features/claims/adapters/pdf/pdf-lib-claim-form-filler";
 import { LocalDocumentStorageLive } from "@/features/claims/adapters/storage/local-document-storage";
 import { assertSupportedEmailGateway } from "@/features/email";
 import { MockEmailGatewayLive } from "@/features/email/adapters/mock/mock-email-gateway";
+import { assertSupportedInsurerGateway } from "@/features/insurer";
+import { MockInsurerGatewayLive } from "@/features/insurer/adapters/mock/mock-insurer-gateway";
 import { JobsRepositoryLive } from "@/features/jobs/adapters/persistence/jobs-repository";
 import { FixtureLlmLive } from "@/features/llm/adapters/fixture/fixture-llm";
 import { openRouterLlmLive } from "@/features/llm/adapters/openrouter/openrouter-llm";
@@ -23,6 +26,7 @@ import { DbLive } from "@/effect/services/db";
 import { env } from "@/lib/env";
 
 assertSupportedEmailGateway(env.EMAIL_GATEWAY);
+assertSupportedInsurerGateway(env.INSURER_GATEWAY);
 
 const LlmLive =
   env.LLM_MODE === "fixture"
@@ -44,6 +48,7 @@ export const AppLayer = Layer.mergeAll(
   CoverageRepositoryLive.pipe(Layer.provide(DbLive)),
   ClaimFormRepositoryLive.pipe(Layer.provide(DbLive)),
   ApprovalRepositoryLive.pipe(Layer.provide(DbLive)),
+  SubmissionRepositoryLive.pipe(Layer.provide(DbLive)),
   JobsRepositoryLive.pipe(Layer.provide(DbLive)),
   LocalDocumentStorageLive,
   FileDemoPacketSourceLive,
@@ -52,5 +57,6 @@ export const AppLayer = Layer.mergeAll(
   PdfLibClaimFormFillerLive,
   UnpdfTextExtractorLive,
   MockEmailGatewayLive,
+  MockInsurerGatewayLive,
   LlmLive,
 );

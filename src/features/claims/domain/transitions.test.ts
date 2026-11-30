@@ -56,6 +56,14 @@ describe("claim state transitions", () => {
     expect(canTransitionClaimState("RECEIVED", "RECEIVED")).toBe(false);
   });
 
+  it("keeps RETRYING unreachable", () => {
+    const incoming = Object.values(CLAIM_STATE_TRANSITIONS).filter((edges) =>
+      edges.includes("RETRYING"),
+    );
+
+    expect(incoming).toEqual([]);
+  });
+
   it("defines edges for every state", () => {
     expect(Object.keys(CLAIM_STATE_TRANSITIONS)).toHaveLength(14);
   });
