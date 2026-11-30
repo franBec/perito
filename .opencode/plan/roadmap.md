@@ -591,6 +591,9 @@ Build:
 - Reset truncates domain tables, re-seeds, clears uploads, keeps auth user.
 - Add a visible “Demo mode” banner.
 - Add a deterministic seed clock for dates.
+- Auto-refresh pending cards while the worker runs. An interval calls
+  `router.refresh()` while a card is `PENDING` or `SUBMITTING`, guarded by
+  `document.visibilityState`. Do not add a query library.
 
 Acceptance:
 
