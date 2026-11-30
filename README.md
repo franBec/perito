@@ -50,11 +50,12 @@ Claim intake, PDF text extraction, citation-backed fact extraction, policy match
 - Deterministic Atlântica claim form fill with `pdf-lib`: a committed AcroForm template, one filled PDF per claim, field-level provenance (extracted fact, policy record, client record, computed or advisor input) and a claim-scoped preview/download route.
 - Advisor input on the form card for the missing fields; the claim only reaches `FORM_FILLED` once every required field is present.
 - Submission through the mock Atlântica gateway: a `CLAIM_SUBMIT` approval gate, one receipt per claim, worker retry on a forced 503 with the same idempotency key, a non-retryable 400 that hands the claim to a human, and a receipt card with the gateway, timestamp, reference and attempt count.
-- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email, the coverage pre-check, the claim form fill and the submission.
+- Case timeline, per-run trace page and metadata-only trace JSON. Every claim has a SHA-256 `case_events` chain with a tail anchor, an audit badge and an authenticated audit page/route.
+- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email, the coverage pre-check, the claim form fill, the submission and the timeline/audit/trace flow.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, PT-PT client communications.
 
-Next: traces and evals.
+Next: evals and the handover queue.
 
 ## Tech stack
 
@@ -175,13 +176,16 @@ Implemented domain tables:
 - `extractions`, `policy_clauses`, `checklist_items`
 - `approvals`, `outbox`
 - `coverage_assessments`, `coverage_assessment_clauses`, `escalations`
-- `form_fields`
+- `form_fields`, `submissions`
+- `case_events` with `seq`, `prev_hash`, `hash` and `hash_version`
 - `agent_runs`, `agent_steps`, `llm_calls`, `jobs`
 
 Planned domain tables:
 
-- `tool_calls`, `submissions`, `memories`
+- `memories`
 - `eval_runs`, `eval_cases`, `eval_results`
+
+The roadmap's `tool_calls` is stale: deterministic steps are `agent_steps`. Add `tool_calls` only when a real LLM tool boundary exists.
 
 Auth tables are generated in `src/db/auth-schema.ts`. Do not hand-edit them; regenerate with `pnpm auth:generate` after changing the Better Auth config.
 

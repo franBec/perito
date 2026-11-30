@@ -11,3 +11,4 @@ Feature: Claim detail
     And I see "Atlântica Seguros"
     And I see "Received"
     And I see "AA-12-BB"
+    And I see the audit badge

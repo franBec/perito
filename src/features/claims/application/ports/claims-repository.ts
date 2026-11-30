@@ -1,9 +1,13 @@
 import { Context, type Effect } from "effect";
 
+import type { SensitiveValues } from "@/features/llm";
 import type { AppError } from "@/lib/errors";
 
 import type { ClaimDetail, ClaimSummary, DocumentTextView } from "../dto";
 import type { ClaimState, ClaimType } from "../../domain/claim";
+import type { CaseEventChainRow } from "../../domain/audit-chain";
+import type { AgentRunKind, AgentStepStatus } from "../../domain/agent-trace";
+import type { LlmCallStatus } from "../../domain/agent-trace";
 import type {
   DocumentExtractionStatus,
   DocumentKind,
@@ -57,8 +61,99 @@ export type AddReplyDocumentResult =
       reason: "NOT_AWAITING_REPLY" | "ALREADY_RECEIVED";
     };
 
+export type ClaimHeaderRecord = {
+  id: string;
+  state: ClaimState;
+  stateLabel: string;
+  clientName: string | null;
+};
+
+export type ClaimTimelineEventRecord = {
+  id: string;
+  seq: number;
+  actor: string;
+  type: string;
+  payload: Record<string, unknown>;
+  createdAt: Date;
+};
+
+export type ClaimTimelineRecord = {
+  claim: ClaimHeaderRecord;
+  events: ClaimTimelineEventRecord[];
+  total: number;
+  nextBeforeSeq: number | null;
+};
+
+export type ClaimAuditRecord = {
+  claim: ClaimHeaderRecord;
+  headHash: string | null;
+  headCount: number;
+  events: CaseEventChainRow[];
+};
+
+export type ClaimRunDetailRecord = {
+  claim: ClaimHeaderRecord;
+  run: {
+    id: string;
+    kind: AgentRunKind;
+    status: "RUNNING" | "COMPLETED" | "ESCALATED" | "FAILED";
+    model: string;
+    promptVersion: string;
+    startedAt: Date;
+    finishedAt: Date | null;
+    inputTokens: number;
+    outputTokens: number;
+    costUsdMicros: number | null;
+    latencyMs: number;
+    error: string | null;
+  };
+  steps: Array<{
+    id: string;
+    name: string;
+    status: AgentStepStatus;
+    input: Record<string, unknown>;
+    output: Record<string, unknown> | null;
+    error: string | null;
+    latencyMs: number;
+    createdAt: Date;
+  }>;
+  calls: Array<{
+    id: string;
+    attempt: number;
+    model: string;
+    status: LlmCallStatus;
+    inputTokens: number;
+    outputTokens: number;
+    costUsdMicros: number | null;
+    latencyMs: number;
+    error: string | null;
+    createdAt: Date;
+  }>;
+  sensitive: SensitiveValues;
+};
+
+export type ClaimRunDetailQuery = {
+  claimId: string;
+  runId: string;
+};
+
+export type ClaimTimelineQuery = {
+  claimId: string;
+  beforeSeq: number | null;
+  limit: number;
+};
+
 export interface ClaimsRepositoryShape {
   findDetailById(id: string): Effect.Effect<ClaimDetail | null, AppError>;
+  findTimeline(
+    input: ClaimTimelineQuery,
+  ): Effect.Effect<ClaimTimelineRecord | null, AppError>;
+  findRunDetail(
+    input: ClaimRunDetailQuery,
+  ): Effect.Effect<ClaimRunDetailRecord | null, AppError>;
+  findAuditChain(
+    claimId: string,
+  ): Effect.Effect<ClaimAuditRecord | null, AppError>;
   listSummaries(): Effect.Effect<ClaimSummary[], AppError>;
   createWithDocuments(input: {
     claim: {

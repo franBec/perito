@@ -3,8 +3,14 @@ import type { ApprovalStatus, OutboxStatus } from "../domain/approval";
 import type {
   AgentRunKind,
   AgentRunStatus,
+  AgentStepStatus,
   LlmCallStatus,
 } from "../domain/agent-trace";
+import type {
+  CaseEventChainRowStatus,
+  CaseEventChainStatus,
+} from "../domain/audit-chain";
+import type { TimelineEventTone } from "../domain/timeline";
 import type { ChecklistItemStatus } from "../domain/checklist";
 import type { ClaimFactField } from "../domain/claim-facts";
 import type { FormFieldSource } from "../domain/claim-form";
@@ -317,6 +323,118 @@ export type ClaimRunView = {
   latencyMs: number;
   error: string | null;
   calls: ClaimRunCallView[];
+};
+
+export type ClaimHeader = {
+  id: string;
+  state: ClaimState;
+  stateLabel: string;
+  clientName: string | null;
+};
+
+export type ClaimTimelineEventView = {
+  id: string;
+  seq: number;
+  type: string;
+  label: string;
+  tone: TimelineEventTone;
+  actorLabel: string;
+  detail: string | null;
+  runId: string | null;
+  createdAt: Date;
+};
+
+export type ClaimAuditSummary = {
+  status: CaseEventChainStatus;
+  checked: number;
+  legacy: number;
+  firstBrokenSeq: number | null;
+  detail: string | null;
+  headHash: string | null;
+  headCount: number;
+};
+
+export type ClaimAuditEventView = {
+  id: string;
+  seq: number;
+  type: string;
+  actor: string;
+  createdAt: Date;
+  hash: string | null;
+  prevHash: string | null;
+  hashVersion: string | null;
+  status: CaseEventChainRowStatus;
+  detail: string | null;
+};
+
+export type ClaimAuditView = ClaimAuditSummary & {
+  claim: ClaimHeader;
+  events: ClaimAuditEventView[];
+};
+
+export type ClaimTimelineView = {
+  claim: ClaimHeader;
+  events: ClaimTimelineEventView[];
+  total: number;
+  nextBeforeSeq: number | null;
+  audit: ClaimAuditSummary;
+};
+
+export type ClaimRunStepView = {
+  id: string;
+  name: string;
+  status: AgentStepStatus;
+  latencyMs: number;
+  error: string | null;
+  input: Record<string, unknown>;
+  output: Record<string, unknown> | null;
+};
+
+export type ClaimRunDetailView = {
+  claim: ClaimHeader;
+  run: ClaimRunView;
+  steps: ClaimRunStepView[];
+};
+
+export type ClaimTraceExport = {
+  schemaVersion: "perito.trace/v1";
+  claimId: string;
+  run: {
+    id: string;
+    kind: AgentRunKind;
+    status: AgentRunStatus;
+    model: string;
+    promptVersion: string;
+    startedAt: string;
+    finishedAt: string | null;
+    inputTokens: number;
+    outputTokens: number;
+    costUsdMicros: number | null;
+    latencyMs: number;
+    error: string | null;
+  };
+  steps: Array<{
+    id: string;
+    name: string;
+    status: AgentStepStatus;
+    latencyMs: number;
+    error: string | null;
+    createdAt: string;
+    input: Record<string, unknown>;
+    output: Record<string, unknown> | null;
+  }>;
+  calls: Array<{
+    id: string;
+    attempt: number;
+    model: string;
+    status: LlmCallStatus;
+    inputTokens: number;
+    outputTokens: number;
+    costUsdMicros: number | null;
+    latencyMs: number;
+    error: string | null;
+    createdAt: string;
+  }>;
 };
 
 export type ClaimSummary = {

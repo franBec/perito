@@ -23,6 +23,7 @@
     "worker": "tsx --env-file-if-exists=.env src/worker/index.ts",
     "worker:dev": "tsx watch --env-file-if-exists=.env src/worker/index.ts",
     "job:enqueue": "tsx scripts/enqueue-job.ts",
+    "audit:chain": "tsx --env-file-if-exists=.env scripts/audit-chain.ts",
     "db:up": "docker compose -f compose.dev.yaml up -d",
     "db:down": "docker compose -f compose.dev.yaml down",
     "db:generate": "drizzle-kit generate",

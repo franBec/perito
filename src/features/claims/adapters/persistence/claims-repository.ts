@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import {
   agentRuns,
+  agentSteps,
   approvals,
   caseEvents,
   checklistItems,
@@ -47,6 +48,10 @@ import type {
 } from "../../application/dto";
 import {
   ClaimsRepository,
+  type ClaimAuditRecord,
+  type ClaimHeaderRecord,
+  type ClaimRunDetailRecord,
+  type ClaimTimelineRecord,
   type ClaimsRepositoryShape,
 } from "../../application/ports/claims-repository";
 import { claimStateLabel, type ClaimState } from "../../domain/claim";
@@ -82,7 +87,13 @@ import {
 import { clientEmailPayloadSchema } from "../../domain/client-email";
 import { ConflictError, DatabaseError, NotFoundError } from "@/lib/errors";
 
+import { appendCaseEvents } from "./case-event-log";
+
 function toLlmCallStatus(status: string): "COMPLETED" | "FAILED" {
+  return status === "COMPLETED" ? "COMPLETED" : "FAILED";
+}
+
+function toAgentStepStatus(status: string): "COMPLETED" | "FAILED" {
   return status === "COMPLETED" ? "COMPLETED" : "FAILED";
 }
 
@@ -135,6 +146,32 @@ export const ClaimsRepositoryLive = Layer.effect(
   ClaimsRepository,
   Effect.gen(function* () {
     const { db } = yield* Db;
+
+    const loadHeader = async (
+      claimId: string,
+    ): Promise<ClaimHeaderRecord | null> => {
+      const [row] = await db
+        .select({
+          id: claims.id,
+          state: claims.state,
+          clientName: clients.name,
+        })
+        .from(claims)
+        .leftJoin(clients, eq(claims.clientId, clients.id))
+        .where(eq(claims.id, claimId))
+        .limit(1);
+
+      if (row === undefined) {
+        return null;
+      }
+
+      return {
+        id: row.id,
+        state: row.state,
+        stateLabel: claimStateLabel(row.state),
+        clientName: row.clientName,
+      };
+    };
 
     return {
       findDetailById: (id: string) =>
@@ -989,6 +1026,226 @@ export const ClaimsRepositoryLive = Layer.effect(
           catch: (cause) => new DatabaseError({ cause }),
         }),
 
+      findTimeline: (input) =>
+        Effect.tryPromise({
+          try: async (): Promise<ClaimTimelineRecord | null> => {
+            const claim = await loadHeader(input.claimId);
+
+            if (claim === null) {
+              return null;
+            }
+
+            const rows = await db
+              .select({
+                id: caseEvents.id,
+                seq: caseEvents.seq,
+                actor: caseEvents.actor,
+                type: caseEvents.type,
+                payload: caseEvents.payload,
+                createdAt: caseEvents.createdAt,
+              })
+              .from(caseEvents)
+              .where(
+                and(
+                  eq(caseEvents.claimId, input.claimId),
+                  input.beforeSeq === null
+                    ? undefined
+                    : lt(caseEvents.seq, input.beforeSeq),
+                ),
+              )
+              .orderBy(desc(caseEvents.seq))
+              .limit(input.limit + 1);
+
+            const hasMore = rows.length > input.limit;
+            const page = rows.slice(0, input.limit).reverse();
+
+            const [countRow] = await db
+              .select({ value: sql<number>`count(*)::int` })
+              .from(caseEvents)
+              .where(eq(caseEvents.claimId, input.claimId));
+
+            return {
+              claim,
+              events: page,
+              total: countRow?.value ?? 0,
+              nextBeforeSeq:
+                hasMore && page.length > 0 ? page[0].seq : null,
+            };
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      findAuditChain: (claimId) =>
+        Effect.tryPromise({
+          try: async (): Promise<ClaimAuditRecord | null> => {
+            const [claimRow] = await db
+              .select({
+                id: claims.id,
+                state: claims.state,
+                clientName: clients.name,
+                auditHeadHash: claims.auditHeadHash,
+                auditEventCount: claims.auditEventCount,
+              })
+              .from(claims)
+              .leftJoin(clients, eq(claims.clientId, clients.id))
+              .where(eq(claims.id, claimId))
+              .limit(1);
+
+            if (claimRow === undefined) {
+              return null;
+            }
+
+            const events = await db
+              .select({
+                id: caseEvents.id,
+                claimId: caseEvents.claimId,
+                seq: caseEvents.seq,
+                actor: caseEvents.actor,
+                type: caseEvents.type,
+                payload: caseEvents.payload,
+                createdAt: caseEvents.createdAt,
+                prevHash: caseEvents.prevHash,
+                hash: caseEvents.hash,
+                hashVersion: caseEvents.hashVersion,
+              })
+              .from(caseEvents)
+              .where(eq(caseEvents.claimId, claimId))
+              .orderBy(asc(caseEvents.seq));
+
+            return {
+              claim: {
+                id: claimRow.id,
+                state: claimRow.state,
+                stateLabel: claimStateLabel(claimRow.state),
+                clientName: claimRow.clientName,
+              },
+              headHash: claimRow.auditHeadHash,
+              headCount: claimRow.auditEventCount,
+              events,
+            };
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
+      findRunDetail: (input) =>
+        Effect.tryPromise({
+          try: async (): Promise<ClaimRunDetailRecord | null> => {
+            const [claimRow] = await db
+              .select({
+                id: claims.id,
+                state: claims.state,
+                clientName: clients.name,
+                nif: clients.nif,
+                email: clients.email,
+                phone: clients.phone,
+                plate: policies.plate,
+              })
+              .from(claims)
+              .leftJoin(clients, eq(claims.clientId, clients.id))
+              .leftJoin(policies, eq(claims.policyId, policies.id))
+              .where(eq(claims.id, input.claimId))
+              .limit(1);
+
+            if (claimRow === undefined) {
+              return null;
+            }
+
+            const [runRow] = await db
+              .select()
+              .from(agentRuns)
+              .where(
+                and(
+                  eq(agentRuns.id, input.runId),
+                  eq(agentRuns.claimId, input.claimId),
+                ),
+              )
+              .limit(1);
+
+            if (runRow === undefined) {
+              return null;
+            }
+
+            const stepRows = await db
+              .select()
+              .from(agentSteps)
+              .where(eq(agentSteps.runId, runRow.id))
+              .orderBy(asc(agentSteps.createdAt), asc(agentSteps.id));
+
+            const callRows = await db
+              .select({
+                id: llmCalls.id,
+                attempt: llmCalls.attempt,
+                model: llmCalls.model,
+                status: llmCalls.status,
+                inputTokens: llmCalls.inputTokens,
+                outputTokens: llmCalls.outputTokens,
+                costUsdMicros: llmCalls.costUsdMicros,
+                latencyMs: llmCalls.latencyMs,
+                error: llmCalls.error,
+                createdAt: llmCalls.createdAt,
+              })
+              .from(llmCalls)
+              .where(eq(llmCalls.runId, runRow.id))
+              .orderBy(
+                asc(llmCalls.attempt),
+                asc(llmCalls.createdAt),
+                asc(llmCalls.id),
+              );
+
+            return {
+              claim: {
+                id: claimRow.id,
+                state: claimRow.state,
+                stateLabel: claimStateLabel(claimRow.state),
+                clientName: claimRow.clientName,
+              },
+              run: {
+                id: runRow.id,
+                kind: toAgentRunKind(runRow.kind),
+                status: runRow.status,
+                model: runRow.model,
+                promptVersion: runRow.promptVersion,
+                startedAt: runRow.startedAt,
+                finishedAt: runRow.finishedAt,
+                inputTokens: runRow.inputTokens,
+                outputTokens: runRow.outputTokens,
+                costUsdMicros: runRow.costUsdMicros,
+                latencyMs: runRow.latencyMs,
+                error: runRow.error,
+              },
+              steps: stepRows.map((step) => ({
+                id: step.id,
+                name: step.name,
+                status: toAgentStepStatus(step.status),
+                input: step.input,
+                output: step.output,
+                error: step.error,
+                latencyMs: step.latencyMs,
+                createdAt: step.createdAt,
+              })),
+              calls: callRows.map((call) => ({
+                id: call.id,
+                attempt: call.attempt,
+                model: call.model,
+                status: toLlmCallStatus(call.status),
+                inputTokens: call.inputTokens,
+                outputTokens: call.outputTokens,
+                costUsdMicros: call.costUsdMicros,
+                latencyMs: call.latencyMs,
+                error: call.error,
+                createdAt: call.createdAt,
+              })),
+              sensitive: {
+                nif: claimRow.nif,
+                email: claimRow.email,
+                phone: claimRow.phone,
+                plate: claimRow.plate,
+              },
+            };
+          },
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+
       listSummaries: () =>
         Effect.tryPromise({
           try: async (): Promise<ClaimSummary[]> => {
@@ -1040,14 +1297,16 @@ export const ClaimsRepositoryLive = Layer.effect(
                 })),
               );
 
-              await tx.insert(caseEvents).values({
-                id: input.event.id,
-                claimId: input.claim.id,
-                actor: input.event.actor,
-                type: input.event.type,
-                payload: input.event.payload,
-                createdAt: input.event.now,
-              });
+              await appendCaseEvents(tx, [
+                {
+                  id: input.event.id,
+                  claimId: input.claim.id,
+                  actor: input.event.actor,
+                  type: input.event.type,
+                  payload: input.event.payload,
+                  createdAt: input.event.now,
+                },
+              ]);
 
               if (input.jobs.length > 0) {
                 await tx.insert(jobs).values(
@@ -1114,18 +1373,20 @@ export const ClaimsRepositoryLive = Layer.effect(
                   return null;
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: randomUUID(),
-                  claimId: input.claimId,
-                  actor: input.actor,
-                  type: "CLAIM_STATE_CHANGED",
-                  payload: {
-                    from: input.from,
-                    to: input.to,
-                    version: updated.version,
+                await appendCaseEvents(tx, [
+                  {
+                    id: randomUUID(),
+                    claimId: input.claimId,
+                    actor: input.actor,
+                    type: "CLAIM_STATE_CHANGED",
+                    payload: {
+                      from: input.from,
+                      to: input.to,
+                      version: updated.version,
+                    },
+                    createdAt: input.now,
                   },
-                  createdAt: input.now,
-                });
+                ]);
 
                 return updated;
               }),
@@ -1202,18 +1463,20 @@ export const ClaimsRepositoryLive = Layer.effect(
                 })
                 .where(eq(documents.id, input.documentId));
 
-              await tx.insert(caseEvents).values({
-                id: randomUUID(),
-                claimId: input.claimId,
-                actor: "worker",
-                type: "DOCUMENT_PAGES_EXTRACTED",
-                payload: {
-                  documentId: input.documentId,
-                  filename: input.filename,
-                  pageCount: input.pageCount,
+              await appendCaseEvents(tx, [
+                {
+                  id: randomUUID(),
+                  claimId: input.claimId,
+                  actor: "worker",
+                  type: "DOCUMENT_PAGES_EXTRACTED",
+                  payload: {
+                    documentId: input.documentId,
+                    filename: input.filename,
+                    pageCount: input.pageCount,
+                  },
+                  createdAt: input.now,
                 },
-                createdAt: input.now,
-              });
+              ]);
 
               const pdfRows = await tx
                 .select({ extractionStatus: documents.extractionStatus })
@@ -1268,19 +1531,21 @@ export const ClaimsRepositoryLive = Layer.effect(
                 })
                 .where(eq(documents.id, input.documentId));
 
-              await tx.insert(caseEvents).values({
-                id: randomUUID(),
-                claimId: input.claimId,
-                actor: "worker",
-                type: "DOCUMENT_EXTRACTION_FAILED",
-                payload: {
-                  documentId: input.documentId,
-                  filename: input.filename,
-                  reason: input.reason,
-                  message: input.message,
+              await appendCaseEvents(tx, [
+                {
+                  id: randomUUID(),
+                  claimId: input.claimId,
+                  actor: "worker",
+                  type: "DOCUMENT_EXTRACTION_FAILED",
+                  payload: {
+                    documentId: input.documentId,
+                    filename: input.filename,
+                    reason: input.reason,
+                    message: input.message,
+                  },
+                  createdAt: input.now,
                 },
-                createdAt: input.now,
-              });
+              ]);
             });
           },
           catch: (cause) => new DatabaseError({ cause }),
@@ -1369,14 +1634,16 @@ export const ClaimsRepositoryLive = Layer.effect(
                   createdAt: input.now,
                 });
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: input.event.actor,
-                  type: input.event.type,
-                  payload: input.event.payload,
-                  createdAt: input.event.createdAt,
-                });
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: input.event.actor,
+                    type: input.event.type,
+                    payload: input.event.payload,
+                    createdAt: input.event.createdAt,
+                  },
+                ]);
 
                 if (input.jobs.length > 0) {
                   await tx

@@ -79,7 +79,9 @@ failures carry a named stack frame and the call creates a tracing span.
 The worker polls the `jobs` table with `FOR UPDATE SKIP LOCKED`, leases each
 job, retries with exponential backoff and dead-letters exhausted or terminal
 failures. Claim state transitions write an append-only `case_events` row in the
-same transaction. Delivery is at-least-once: a lease that expires mid-handler
+same transaction. Case events go through `appendCaseEvents`, which locks the
+claim, assigns `seq`, computes `prev_hash`/`hash` and updates the claim audit
+head. Delivery is at-least-once: a lease that expires mid-handler
 allows another worker to retry the job, so handlers with outbound effects must
 be idempotent.
 
@@ -714,12 +716,83 @@ FORM_FILLED
   demo packet. The worker is local-only until Slice 16, so a production claim
   stays at `AWAITING_APPROVAL` after approval.
 
+## Case timeline, trace viewer and audit chain
+
+The case record is inspectable after the fact. Every business event is
+hash-chained per claim; model runs have a per-run trace page and a
+metadata-only JSON export.
+
+```text
+business transaction
+  -> appendCaseEvents(tx, events)
+  -> lock claim row
+  -> seq = max(seq) + 1
+  -> hash = sha256(canonical(event + prev_hash))
+  -> insert case_events
+  -> update claims.audit_head_hash + audit_event_count
+  -> claim page: AuditBadge
+  -> /claims/{id}/timeline: events ordered by seq
+  -> /claims/{id}/audit: chain table
+  -> /claims/{id}/runs/{runId}: agent_run, steps, calls
+  -> GET /api/claims/{id}/runs/{runId}/trace: allowlisted JSON
+```
+
+- `case_events` stores `seq`, `prev_hash`, `hash` and `hash_version`. `seq` is
+  per claim, assigned under the claim row lock. The unique keys are
+  `(claim_id, seq)`, `(claim_id, hash)` and `(claim_id, prev_hash)`, the last
+  two partial on non-null values.
+- `claims.audit_head_hash` and `claims.audit_event_count` anchor the tail. The
+  verifier compares the head to the last hash and the count to the row count,
+  so deleting the final event is detected.
+- `appendCaseEvents` in `adapters/persistence/case-event-log.ts` is the only
+  place allowed to insert a case event. It normalizes the payload through
+  JSON, hashes the canonical object and updates the claim head in the same
+  transaction. A policy test bans direct `insert(caseEvents)` outside the
+  helper.
+- Canonical hashing uses sorted object keys, ISO 8601 UTC milliseconds and the
+  fields `v`, `claimId`, `seq`, `id`, `actor`, `type`, `payload`, `createdAt`
+  and `prevHash`. The hash version is `sha256/v1`.
+- The chain is tamper-evident, not tamper-proof. No trigger blocks UPDATE or
+  DELETE. A single modified row, an interior deletion or a deleted tail fails
+  verification. A database-level attacker who rewrites the whole chain and the
+  head is out of scope for this slice.
+- Legacy events have null `hash`/`prev_hash`/`hash_version`. The verifier
+  reports `VERIFIED_WITH_LEGACY_PREFIX` when only the older prefix is
+  unhashed, and `LEGACY` when no event is hashed. The migration backfills
+  `seq` and `audit_event_count`, not hashes.
+- The timeline is `case_events` only. It does not union `jobs` or
+  `agent_runs`. Submission retries are `SUBMISSION_ATTEMPT` and
+  `SUBMISSION_RETRY` events. Worker delivery retries stay in `jobs.attempts`.
+- `/claims/{id}/timeline` is a server page. It shows the claim header, the
+  audit badge, the total event count and events ordered by `seq`. Pagination
+  uses `?before=<seq>` with 50 events per page. Event detail is allowlisted per
+  type; it never echoes the raw payload, intake email or email recipient.
+- `/claims/{id}/audit` shows the verification status, checked and legacy
+  counts, head hash and one row per event with hash prefixes. The JSON route
+  `GET /api/claims/{id}/audit` is authenticated and `no-store`.
+- `scripts/audit-chain.ts` verifies one claim or all claims. `pnpm audit:chain`
+  exits non-zero on a broken chain.
+- `/claims/{id}/runs/{runId}` is claim-scoped and 404s for a run from another
+  claim. It shows the run kind, status, model, prompt version, tokens, cost,
+  latency, errors, `agent_steps` and `llm_calls`.
+- The trace JSON is metadata only. It includes the run, steps (redacted
+  input/output) and call rows, but never `llm_calls.request`,
+  `llm_calls.response`, prompt text, response text, storage keys, bytes,
+  headers, environment values or client PII. It is authenticated,
+  `content-disposition: attachment`, `private, no-store` and `nosniff`.
+- Deterministic steps write no `agent_runs` row. There is no `tool_calls`
+  table; `agent_steps` is the step/tool record for a model run. The roadmap's
+  `tool_calls` entry is stale until a real LLM tool boundary exists.
+- The trace page's steps are re-redacted on read with the claim's NIF, email,
+  phone and plate, plus a secret-key denylist. Prompt and response text are
+  never rendered or exported.
+
 ## Tests
 
 - `pnpm test:unit`: pure domain logic, adapter mapping, retry classification.
 - `pnpm test:arch`: dependency-cruiser plus policy tests.
-- `pnpm test:worker`: real-DB worker smoke on `perito_e2e`.
-- `pnpm test:bdd`: Playwright + playwright-bdd against Next.js and Postgres.
+- `pnpm test:worker`: real-DB worker smoke on `perito_e2e`, including the audit chain tamper and tail-deletion cases.
+- `pnpm test:bdd`: Playwright + playwright-bdd against Next.js and Postgres. `@flow:timeline` covers the timeline, audit badge/page and trace JSON.
 - `pnpm verify`: lint, typecheck, arch, unit.
 
 No service tests with mocked repositories. BDD covers use cases through the

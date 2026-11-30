@@ -4,7 +4,6 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import {
-  caseEvents,
   claims,
   clients,
   extractions,
@@ -24,6 +23,7 @@ import {
 } from "../../application/ports/policy-match-repository";
 import type { ClaimState } from "../../domain/claim";
 import { canTransitionClaimState } from "../../domain/transitions";
+import { appendCaseEvents } from "./case-event-log";
 
 export const PolicyMatchRepositoryLive = Layer.effect(
   PolicyMatchRepository,
@@ -157,27 +157,31 @@ export const PolicyMatchRepositoryLive = Layer.effect(
                   };
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: randomUUID(),
-                  claimId: input.claimId,
-                  actor: "worker",
-                  type: "CLAIM_STATE_CHANGED",
-                  payload: {
-                    from: claimRow.state,
-                    to: input.targetState,
-                    version: updated.version,
+                await appendCaseEvents(tx, [
+                  {
+                    id: randomUUID(),
+                    claimId: input.claimId,
+                    actor: "worker",
+                    type: "CLAIM_STATE_CHANGED",
+                    payload: {
+                      from: claimRow.state,
+                      to: input.targetState,
+                      version: updated.version,
+                    },
+                    createdAt: input.now,
                   },
-                  createdAt: input.now,
-                });
+                ]);
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: "worker",
-                  type: input.event.type,
-                  payload: input.event.payload,
-                  createdAt: input.event.createdAt,
-                });
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: "worker",
+                    type: input.event.type,
+                    payload: input.event.payload,
+                    createdAt: input.event.createdAt,
+                  },
+                ]);
 
                 if (input.followUpJobs.length > 0) {
                   await tx

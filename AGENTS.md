@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission through the mock insurer gateway works: a `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on 503, terminal 400 to `NEEDS_HUMAN`, and a receipt card. The worker is local-only until Slice 16 adds the Compose service.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission through the mock insurer gateway works: a `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on 503, terminal 400 to `NEEDS_HUMAN`, and a receipt card. The case timeline, per-run trace viewer, metadata-only trace JSON and per-claim hash-chained case events work. The worker is local-only until Slice 16 adds the Compose service.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -298,6 +298,23 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - BDD `@flow:submission` covers the clean packet through the form-fill advisor inputs, the request, the approve with the forced outage, 2 attempts, one receipt, and the reject path. Worker smoke covers the approval gate, the 503 retry, the duplicate job, the 400, the missing form and the reject.
 - `e2e/global-setup.ts` sets `WORKER_BACKOFF_BASE_MS=100` and `WORKER_BACKOFF_MAX_MS=500` so the forced outage retries in under a second. Production defaults are unchanged.
 
+## Timeline, trace and audit notes
+
+- `case_events` stores `seq`, `prev_hash`, `hash` and `hash_version`. `seq` is per claim. `claims.audit_head_hash` and `claims.audit_event_count` anchor the tail.
+- `appendCaseEvents` in `adapters/persistence/case-event-log.ts` is the only place allowed to `insert(caseEvents)`. It locks the claim row, assigns `seq`, normalizes the payload through JSON, computes the hash and updates the claim head in the same transaction. A policy test enforces this.
+- Hash version is `sha256/v1`. The canonical object is `{ v, claimId, seq, id, actor, type, payload, createdAt, prevHash }` with sorted keys and ISO 8601 UTC milliseconds. Do not change the field set without a new hash version.
+- The chain is tamper-evident, not tamper-proof. No trigger blocks UPDATE or DELETE. A modified row, an interior deletion or a deleted tail fails `verifyCaseEventChain`. A DB-level attacker who rewrites the chain and head is out of scope.
+- Legacy rows have null hashes. The verifier returns `VERIFIED_WITH_LEGACY_PREFIX` or `LEGACY`; the migration backfills `seq` and `audit_event_count`, not hashes.
+- Timeline route `/claims/[id]/timeline` reads `case_events` only, ordered by `seq`, cursor `?before=<seq>`, 50 per page. It does not union `jobs` or `agent_runs`.
+- Timeline event detail is allowlisted per type. Never echo the raw payload. `CLAIM_RECEIVED` shows the document count, not the email body/subject. `CLIENT_EMAIL_DRAFTED` shows the missing count, not the recipient/subject.
+- Audit route/page `/claims/[id]/audit` and `GET /api/claims/[id]/audit` are authenticated and `no-store`. They show status, counts, head hash and event hash rows, never payloads.
+- `pnpm audit:chain` verifies one claim (`--claim <id>`) or all claims and exits non-zero on a broken chain.
+- Trace page `/claims/[id]/runs/[runId]` is claim-scoped; a run from another claim is a 404. It shows `agent_steps` and `llm_calls` metadata.
+- Trace JSON `GET /api/claims/[id]/runs/[runId]/trace` is metadata only. It never includes `llm_calls.request`, `llm_calls.response`, prompt text, response text, storage keys, bytes, headers, env values or client PII. It is `attachment`, `private, no-store`, `nosniff`.
+- Step input/output and errors are re-redacted on read with the claim's NIF, email, phone and plate plus a secret-key denylist. Do not put filenames, raw page text or prompts into `agent_steps`.
+- Deterministic steps write no `agent_runs` row. There is no `tool_calls` table; `agent_steps` is the step/tool record for a model run. Do not add a `SUBMISSION` run to make the 503 appear in a trace; the timeline carries submission attempts and retries.
+- The seeded claim now gets its `CLAIM_RECEIVED` event from `scripts/seed.ts` through `appendCaseEvents`, so it has a verified chain. `scripts/demo-claim.sql` must not insert case events directly.
+
 ## Effect notes
 
 - Effect 4 uses `Context.Service`, not `Context.Tag`.
@@ -341,9 +358,9 @@ A second seeded case escalates on injury.
 
 ## Data model
 
-Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `form_fields`, `agent_runs`, `agent_steps`, `llm_calls`.
+Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `form_fields`, `submissions`, `agent_runs`, `agent_steps`, `llm_calls`.
 
-Planned domain tables: `tool_calls`, `submissions`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
+Planned domain tables: `memories`, `eval_runs`, `eval_cases`, `eval_results`. The roadmap's `tool_calls` is stale: deterministic steps are `agent_steps`; add `tool_calls` only when a real LLM tool boundary exists.
 
 Keep auth tables separate from domain tables. Link domain data to `user.id` from Better Auth when needed.
 
@@ -487,6 +504,16 @@ Full process: `docs/pr-workflow.md`.
 - `e2e/global-setup.ts` must set the fast worker backoff for the forced outage. Without it the submission BDD waits on the production 1s/2s backoff.
 - `ALTER TYPE "approval_type" ADD VALUE 'CLAIM_SUBMIT'` is in migration 0011. PG 17 allows it in a transaction because the new value is not used in the same transaction. If the migration runner changes, split the enum addition from the table.
 - The production worker does not exist until Slice 16. An approved submission in production stays at `AWAITING_APPROVAL`. Do not claim the production demo submits claims.
+- Never insert `case_events` directly. Use `appendCaseEvents`; the policy test bans direct inserts. The helper locks the claim row, assigns `seq`, hashes the event and updates `claims.audit_head_hash`/`audit_event_count`.
+- The hash field set is frozen at `sha256/v1`. Add a new hash version rather than changing the canonical object in place.
+- The chain detects tampering; it does not block UPDATE/DELETE. Do not add a DELETE trigger without handling `ON DELETE CASCADE` in worker-smoke cleanup and `db:test:reset`.
+- Legacy events have null hashes. Do not claim a legacy chain is verified; the badge says `Audit legacy` or `Audit verified (legacy)`.
+- The trace JSON must not include `llm_calls.request`/`response` or prompt text. It is metadata only. Keep step input/output allowlisted and re-redacted.
+- Do not add a `SUBMISSION` agent run to put the 503 on the trace page. The timeline carries `SUBMISSION_ATTEMPT`, `SUBMISSION_RETRY` and `SUBMISSION_SUCCEEDED`.
+- `scripts/demo-claim.sql` no longer inserts the seed case event. `scripts/seed.ts` appends it through `appendCaseEvents` so the seeded claim has a verified chain.
+- The timeline cursor is `seq`, not `createdAt`. Do not order a hashed timeline by `created_at` or a backfilled legacy event can sort after a new one.
+- The trace page and JSON are claim-scoped. A run id from another claim must be a 404, not a 403.
+- `pnpm audit:chain` is read-only. It exits non-zero only on `BROKEN`; legacy chains are a warning.
 
 - `pnpm-workspace.yaml` allows the `esbuild` build script. Without it, `tsx`, `vitest` and `drizzle-kit` fail.
 - `scripts/seed.ts` must call `client.end()` or the process hangs.

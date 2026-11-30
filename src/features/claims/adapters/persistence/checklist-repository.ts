@@ -4,7 +4,6 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import {
-  caseEvents,
   checklistItems,
   claims,
   documents,
@@ -24,6 +23,7 @@ import {
 import type { ClaimState } from "../../domain/claim";
 import { checklistFingerprint } from "../../domain/checklist";
 import { canTransitionClaimState } from "../../domain/transitions";
+import { appendCaseEvents } from "./case-event-log";
 
 const CHECKABLE_STATES: readonly ClaimState[] = [
   "MATCHED",
@@ -236,18 +236,20 @@ export const ChecklistRepositoryLive = Layer.effect(
                   state = updated.state;
                   version = updated.version;
 
-                  await tx.insert(caseEvents).values({
-                    id: randomUUID(),
-                    claimId: input.claimId,
-                    actor: "worker",
-                    type: "CLAIM_STATE_CHANGED",
-                    payload: {
-                      from: "MATCHED",
-                      to: "DOCS_CHECKED",
-                      version: updated.version,
+                  await appendCaseEvents(tx, [
+                    {
+                      id: randomUUID(),
+                      claimId: input.claimId,
+                      actor: "worker",
+                      type: "CLAIM_STATE_CHANGED",
+                      payload: {
+                        from: "MATCHED",
+                        to: "DOCS_CHECKED",
+                        version: updated.version,
+                      },
+                      createdAt: input.now,
                     },
-                    createdAt: input.now,
-                  });
+                  ]);
                 }
 
                 if (state !== input.targetState) {
@@ -289,28 +291,32 @@ export const ChecklistRepositoryLive = Layer.effect(
                   state = updated.state;
                   version = updated.version;
 
-                  await tx.insert(caseEvents).values({
-                    id: randomUUID(),
-                    claimId: input.claimId,
-                    actor: "worker",
-                    type: "CLAIM_STATE_CHANGED",
-                    payload: {
-                      from: fromState,
-                      to: input.targetState,
-                      version: updated.version,
+                  await appendCaseEvents(tx, [
+                    {
+                      id: randomUUID(),
+                      claimId: input.claimId,
+                      actor: "worker",
+                      type: "CLAIM_STATE_CHANGED",
+                      payload: {
+                        from: fromState,
+                        to: input.targetState,
+                        version: updated.version,
+                      },
+                      createdAt: input.now,
                     },
-                    createdAt: input.now,
-                  });
+                  ]);
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: "worker",
-                  type: input.event.type,
-                  payload: input.event.payload,
-                  createdAt: input.event.createdAt,
-                });
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: "worker",
+                    type: input.event.type,
+                    payload: input.event.payload,
+                    createdAt: input.event.createdAt,
+                  },
+                ]);
 
                 if (input.followUpJobs.length > 0) {
                   await tx

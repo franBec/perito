@@ -1,4 +1,7 @@
 export type {
+  ClaimAuditEventView,
+  ClaimAuditSummary,
+  ClaimAuditView,
   ClaimChecklistCounts,
   ClaimChecklistEvidence,
   ClaimChecklistItemView,
@@ -20,12 +23,18 @@ export type {
   ClaimFormFieldView,
   ClaimFormStatus,
   ClaimFormView,
+  ClaimHeader,
   ClaimPolicyClausesView,
   ClaimPolicyMatchView,
   ClaimRunCallView,
+  ClaimRunDetailView,
+  ClaimRunStepView,
   ClaimRunView,
   ClaimSummary,
   ClaimSubmissionView,
+  ClaimTimelineEventView,
+  ClaimTimelineView,
+  ClaimTraceExport,
   DocumentPageMeta,
   DocumentPageView,
   DocumentTextView,
@@ -42,8 +51,12 @@ export { extractClaimFacts } from "./application/use-cases/extract-claim-facts";
 export { extractDocumentPages } from "./application/use-cases/extract-document-pages";
 export { extractPolicyClauses } from "./application/use-cases/extract-policy-clauses";
 export { fillClaimForm } from "./application/use-cases/fill-claim-form";
+export { getClaimAudit } from "./application/use-cases/get-claim-audit";
 export { getClaimDetail } from "./application/use-cases/get-claim-detail";
 export { getClaimFormFile } from "./application/use-cases/get-claim-form-file";
+export { getClaimRunDetail } from "./application/use-cases/get-claim-run-detail";
+export { getClaimRunTraceExport } from "./application/use-cases/get-claim-run-trace-export";
+export { getClaimTimeline } from "./application/use-cases/get-claim-timeline";
 export { getDocumentText } from "./application/use-cases/get-document-text";
 export { listClaims } from "./application/use-cases/list-claims";
 export { matchPolicy } from "./application/use-cases/match-policy";

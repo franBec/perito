@@ -7,7 +7,11 @@ import { eq } from "drizzle-orm";
 import { hashPassword } from "better-auth/crypto";
 
 import { client, db } from "../src/db";
-import { account, user } from "../src/db/schema";
+import { account, caseEvents, user } from "../src/db/schema";
+import { appendCaseEvents } from "../src/features/claims/adapters/persistence/case-event-log";
+
+const SEEDED_CLAIM_ID = "33333333-3333-4333-8333-333333333333";
+const SEEDED_EVENT_ID = "44444444-4444-4444-8444-444444444444";
 
 const demoClaimSql = readFileSync(
   new URL("./demo-claim.sql", import.meta.url),
@@ -81,6 +85,30 @@ async function main() {
 
   await seedAdvisor(email, password);
   await client.unsafe(demoClaimSql);
+
+  const [existingEvent] = await db
+    .select({ id: caseEvents.id })
+    .from(caseEvents)
+    .where(eq(caseEvents.id, SEEDED_EVENT_ID))
+    .limit(1);
+
+  if (existingEvent === undefined) {
+    const now = new Date();
+
+    await db.transaction(async (tx) => {
+      await appendCaseEvents(tx, [
+        {
+          id: SEEDED_EVENT_ID,
+          claimId: SEEDED_CLAIM_ID,
+          actor: "seed",
+          type: "CLAIM_RECEIVED",
+          payload: { state: "RECEIVED" },
+          createdAt: now,
+        },
+      ]);
+    });
+  }
+
   console.log("Seeded demo claim 33333333-3333-4333-8333-333333333333");
 }
 
