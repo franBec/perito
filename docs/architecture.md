@@ -456,6 +456,75 @@ check-documents -> DOCS_PENDING
   packet. The worker is local-only until Slice 16, so production claims stay at
   `RECEIVED`.
 
+## Coverage pre-check and escalations
+
+Coverage is a pre-check for an advisor. It cites stored policy clauses and stops
+when the rules say a person must decide.
+
+```text
+check-documents -> READY
+  -> saveChecklist (same tx): checklist_items, READY, events,
+     assess-coverage job
+extract-policy-clauses terminal outcome
+  -> saveClauses / saveClausesFailure / recordSkip (same tx):
+     assess-coverage:{claimId}:clauses job
+worker: assess-coverage
+  -> load claim, facts, stored clauses, prior claims, sensitive values
+  -> deterministic rules: unsupported type, injury, unmatched policy,
+     prompt injection, clause readiness
+  -> pending clauses: skip NO_CLAUSES
+  -> failed clauses: NEEDS_HUMAN + COVERAGE_NO_CLAUSES
+  -> one bounded Llm call: coverage/v1, schema coverage_assessment
+  -> validate cited refs, exclusion/franchise/deadline roles
+  -> one transaction: run, step, calls, assessment + clause roles,
+     escalation, state, events
+  -> claim detail: coverage card, escalation card, trace card
+```
+
+- The step is not a tool loop. `get_policy_clauses` reads `policy_clauses` and
+  `get_client_history` reads prior claims for the same client. There is no
+  `tool_calls` table.
+- Jobs use two keys. The checklist enqueues `assess-coverage:{claimId}` when it
+  reaches `READY`. The clause step enqueues
+  `assess-coverage:{claimId}:clauses` on success, terminal failure and skip. The
+  dual trigger covers the parallel checklist and clause jobs. Both inserts are
+  in the producing transaction.
+- The step runs only from `READY`. `DOCS_PENDING`, `DOCS_CHECKED` and `MATCHED`
+  skip as `NOT_READY`. `COVERAGE_CHECKED` and later skip as
+  `ALREADY_PAST_COVERAGE`.
+- Pre-model rules, in order: unsupported claim type, explicit injury
+  (`extractions.injury = "true"`), unmatched policy, prompt-injection signal,
+  clause readiness. Post-model rules, in order: exclusion match, not covered,
+  needs review, confidence below 70.
+- Only `COVERED` at confidence 70 or higher moves `READY -> COVERAGE_CHECKED`.
+  Every other outcome moves `READY -> NEEDS_HUMAN`. `NEEDS_HUMAN` has no resume
+  edge until Slice 14.
+- A pre-model escalation writes an `ESCALATED` coverage run, no calls, an `OPEN`
+  escalation and `COVERAGE_ESCALATED`. A model failure writes a `FAILED` run,
+  `NEEDS_HUMAN`, `COVERAGE_MODEL_FAILED` and `COVERAGE_FAILED`, then fails the
+  job terminal. A covered result writes a `COMPLETED` run and
+  `COVERAGE_ASSESSED`.
+- Prompt injection is a deterministic scan over the claim text, clause titles
+  and quotes, and prior claim summaries. It is a signal, not a full detector.
+  The detail names the location and never echoes the injected text.
+- `coverage_assessments` is one current row per claim. Re-runs replace it; the
+  append-only audit stays in `agent_runs` and `agent_steps`.
+  `coverage_assessment_clauses` stores one role per cited clause (`CITED`,
+  `EXCLUSION`, `FRANCHISE`, `DEADLINE`) with a composite FK to
+  `policy_clauses(claim_id, clause_ref)`.
+- `escalations` is append-only with one `OPEN` row per claim. Slice 9 writes
+  coverage escalations only. Unmatched-policy and facts escalations keep their
+  existing events and cards; do not backfill them.
+- `agent_runs.kind` adds `COVERAGE`. The read path must map it, or the coverage
+  run masquerades as claim facts.
+- The coverage card sits after the client email card. It shows the verdict,
+  summary, franquia from the policy record, notification deadline, cited
+  clauses and confidence. The escalation card shows the reason, detail and that
+  nothing was sent. Both are server components.
+- The clean BDD path is load demo packet, approve email, simulate reply, then
+  `COVERAGE_CHECKED` with a franchise citation. Injury, exclusion and no-clause
+  cases are worker-smoke direct `READY` claims.
+
 ## Tests
 
 - `pnpm test:unit`: pure domain logic, adapter mapping, retry classification.

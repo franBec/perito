@@ -58,15 +58,18 @@ Done:
 - Deterministic PT-PT client email draft from the missing checklist items, `approvals` with an editable payload, edit/approve/reject with a required reason, and a mock `outbox` written only after approval.
 - Simulated client reply: `declaracao-amigavel.pdf`, `CLIENT_REPLY_RECEIVED`, a fresh checklist key and `DOCS_PENDING -> READY`.
 - BDD flow `@flow:client-email`; worker smoke covers no-outbox-before-approval, edited body, actor audit, double-approve idempotency, reject and reply resume.
+- Citation-backed coverage pre-check: `assess-coverage`, `coverage/v1`, `coverage_assessments` plus clause roles, `escalations`, hard rules for injury, exclusion, unmatched policy, unsupported claim type, prompt injection, low confidence and missing clauses.
+- Coverage and escalation cards on the claim page, always labelled for advisor review.
+- BDD flow `@flow:coverage`; worker smoke covers the clean covered case, injury, exclusion, no-clause and repeated-job paths.
 
 Not done:
 
-- Coverage, form fill, submission.
+- Form fill and submission.
 - Trace viewer, evals, handover queue.
 - Live Coolify deployment verification and submission video.
 - Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 9 — Coverage opinion and escalation rules**.
+Next: **Slice 10 — Claim form template and fill with provenance**.
 
 ## Locked decisions
 
@@ -141,13 +144,12 @@ Rules:
 
 Auth tables already exist: `user`, `session`, `account`, `verification`.
 
-Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `agent_runs`, `agent_steps`, `llm_calls`.
+Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `agent_runs`, `agent_steps`, `llm_calls`.
 
 Domain tables to add:
 
 - `tool_calls` — run_id, tool, input, output, error, latency
 - `submissions` — claim_id, gateway, idempotency_key, status, receipt, submitted_at
-- `escalations` — claim_id, reason, detail, status, assigned_to
 - `memories` — scope, key, value, source (P1)
 - `eval_runs`, `eval_cases`, `eval_results` — latest suite and per-case results
 
@@ -165,7 +167,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 6 — Policy match
 - [x] Slice 7 — Document checklist and missing-doc detection
 - [x] Slice 8 — Client email draft, approval, mock outbox, reply resume
-- [ ] Slice 9 — Coverage opinion and escalation rules
+- [x] Slice 9 — Coverage opinion and escalation rules
 - [ ] Slice 10 — Claim form template and fill with provenance
 - [ ] Slice 11 — Submission, idempotency, forced retry, receipt
 - [ ] Slice 12 — Case timeline, trace viewer, audit chain
@@ -423,6 +425,8 @@ Acceptance:
 
 ### Slice 9 — Coverage opinion and escalation rules
 
+Status: done. Migration `drizzle/0009_silent_princess_powerful.sql`.
+
 Goal: a coverage pre-check that cites the policy and knows when to stop.
 
 Build:
@@ -445,6 +449,8 @@ Acceptance:
 - Injury case: `NEEDS_HUMAN` with `INJURY`.
 - Exclusion case: `NEEDS_HUMAN` with `COVERAGE_EXCLUSION`.
 - UI shows citations and a clear “advisor decides” label.
+
+Acceptance met: `pnpm verify`, `pnpm test:worker` (16/16) and `pnpm test:bdd` pass. `@flow:coverage` covers the clean demo packet through email approval and the simulated reply to `COVERAGE_CHECKED`, a 4.2 citation and the advisor label. Worker smoke covers the covered case, injury, exclusion, no-clause and repeated-job paths. Coverage is a deterministic rule set plus one bounded `coverage/v1` model call; the roadmap's tools are deterministic inputs, not a tool loop. `NEEDS_HUMAN` stays terminal until Slice 14.
 
 ### Slice 10 — Claim form template and fill with provenance
 
@@ -715,7 +721,7 @@ pnpm test:e2e
 ## Open items
 
 - Keep `OPENROUTER_API_KEY` in local `.env` for live demo runs. BDD and CI never need it.
-- Prompt versions `claim-facts/v1` and `policy-clauses/v1` are documented in `docs/architecture.md` and `AGENTS.md`. Bump them when the prompts change.
+- Prompt versions `claim-facts/v1`, `policy-clauses/v1` and `coverage/v1` are documented in `docs/architecture.md` and `AGENTS.md`. Bump them when the prompts change.
 - Generate the Atlântica claim form template when Slice 10 lands.
 - Write `docs/coolify.md` when Slice 16 starts.
 - Keep the demo password out of the repo; put it in the submission email and Coolify env.
