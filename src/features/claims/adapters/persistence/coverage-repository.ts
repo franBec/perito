@@ -36,6 +36,7 @@ import {
   type CoverageTopic,
 } from "../../domain/policy-clauses";
 import { canTransitionClaimState } from "../../domain/transitions";
+import { appendCaseEvents } from "./case-event-log";
 
 const PAST_COVERAGE_STATES: readonly ClaimState[] = [
   "COVERAGE_CHECKED",
@@ -326,18 +327,20 @@ export const CoverageRepositoryLive = Layer.effect(
                   state = updated.state;
                   version = updated.version;
 
-                  await tx.insert(caseEvents).values({
-                    id: randomUUID(),
-                    claimId: input.claimId,
-                    actor: "worker",
-                    type: "CLAIM_STATE_CHANGED",
-                    payload: {
-                      from: claimRow.state,
-                      to: input.targetState,
-                      version: updated.version,
+                  await appendCaseEvents(tx, [
+                    {
+                      id: randomUUID(),
+                      claimId: input.claimId,
+                      actor: "worker",
+                      type: "CLAIM_STATE_CHANGED",
+                      payload: {
+                        from: claimRow.state,
+                        to: input.targetState,
+                        version: updated.version,
+                      },
+                      createdAt: input.now,
                     },
-                    createdAt: input.now,
-                  });
+                  ]);
                 }
 
                 await tx.insert(agentRuns).values({
@@ -438,14 +441,16 @@ export const CoverageRepositoryLive = Layer.effect(
                     .onConflictDoNothing();
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: "worker",
-                  type: input.event.type,
-                  payload: input.event.payload,
-                  createdAt: input.event.createdAt,
-                });
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: "worker",
+                    type: input.event.type,
+                    payload: input.event.payload,
+                    createdAt: input.event.createdAt,
+                  },
+                ]);
 
                 if (input.followUpJobs.length > 0) {
                   await tx

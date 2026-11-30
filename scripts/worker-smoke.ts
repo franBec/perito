@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { and, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 
 import type { WorkerConfig } from "../src/worker/config";
 
@@ -53,11 +53,15 @@ const {
   submissions,
 } = await import("../src/db/schema");
 const { runEffect } = await import("../src/effect/runtime");
+const { appendCaseEvents } = await import(
+  "../src/features/claims/adapters/persistence/case-event-log"
+);
 const { enqueueJob } = await import("../src/features/jobs");
 const {
   approveClientEmail,
   approveSubmission,
   createClaimFromPacket,
+  getClaimAudit,
   getClaimFormFile,
   rejectClientEmail,
   rejectSubmission,
@@ -311,6 +315,12 @@ async function claimTransitionWritesCaseEvent() {
   assert(events[0].payload.from === "RECEIVED", "event from mismatch");
   assert(events[0].payload.to === "TRIAGED", "event to mismatch");
   assert(events[0].payload.version === 2, "event version mismatch");
+  assert(events[0].seq === 1, `expected seq 1, got ${events[0].seq}`);
+  assert(
+    events[0].hash !== null && events[0].hash.length === 64,
+    "event hash is missing",
+  );
+  assert(events[0].prevHash === null, "first event prev hash must be null");
 
   const second = await runEffect(
     transitionClaim(
@@ -324,6 +334,108 @@ async function claimTransitionWritesCaseEvent() {
   assert(
     second.state === "NEEDS_HUMAN",
     `expected NEEDS_HUMAN, got ${second.state}`,
+  );
+
+  const secondEvents = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, TEST_CLAIM_ID))
+    .orderBy(asc(caseEvents.seq));
+
+  assert(secondEvents.length === 2, `expected 2 events, got ${secondEvents.length}`);
+  assert(secondEvents[1].prevHash === events[0].hash, "prev hash chain mismatch");
+  assert(
+    secondEvents[1].hash !== null && secondEvents[1].hash.length === 64,
+    "second event hash is missing",
+  );
+
+  const audit = await runEffect(getClaimAudit(TEST_CLAIM_ID));
+  assert(audit !== null, "claim audit is missing");
+  assert(audit.status === "VERIFIED", `expected VERIFIED, got ${audit.status}`);
+  assert(audit.checked === 2, `expected 2 checked, got ${audit.checked}`);
+}
+
+async function createAuditSmokeClaim(): Promise<string> {
+  const claimId = randomUUID();
+  const now = new Date();
+
+  await db.insert(claims).values({
+    id: claimId,
+    claimType: "OTHER",
+    state: "RECEIVED",
+  });
+  createdClaimIds.push(claimId);
+
+  await runEffect(transitionClaim(claimId, "TRIAGED", "smoke", now));
+  await runEffect(
+    transitionClaim(
+      claimId,
+      "NEEDS_HUMAN",
+      "smoke",
+      new Date(now.getTime() + 1000),
+    ),
+  );
+
+  return claimId;
+}
+
+async function auditChainDetectsTampering() {
+  const claimId = await createAuditSmokeClaim();
+  const audit = await runEffect(getClaimAudit(claimId));
+
+  assert(audit !== null, "claim audit is missing");
+  assert(audit.status === "VERIFIED", `expected VERIFIED, got ${audit.status}`);
+
+  const [first] = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId))
+    .orderBy(asc(caseEvents.seq))
+    .limit(1);
+
+  assert(first !== undefined, "first audit event is missing");
+
+  await db.execute(
+    sql`UPDATE case_events
+        SET payload = jsonb_set(payload, '{tampered}', 'true'::jsonb)
+        WHERE id = ${first.id}`,
+  );
+
+  const tampered = await runEffect(getClaimAudit(claimId));
+
+  assert(tampered !== null, "tampered audit is missing");
+  assert(
+    tampered.status === "BROKEN",
+    `expected BROKEN, got ${tampered.status}`,
+  );
+  assert(
+    tampered.firstBrokenSeq === first.seq,
+    `expected broken seq ${first.seq}, got ${tampered.firstBrokenSeq}`,
+  );
+
+  const truncatedClaimId = await createAuditSmokeClaim();
+  const [last] = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, truncatedClaimId))
+    .orderBy(desc(caseEvents.seq))
+    .limit(1);
+
+  assert(last !== undefined, "last audit event is missing");
+
+  await db.delete(caseEvents).where(eq(caseEvents.id, last.id));
+
+  const truncated = await runEffect(getClaimAudit(truncatedClaimId));
+
+  assert(truncated !== null, "truncated audit is missing");
+  assert(
+    truncated.status === "BROKEN",
+    `expected BROKEN after tail deletion, got ${truncated.status}`,
+  );
+  assert(
+    truncated.detail !== null &&
+      truncated.detail.includes("Event count mismatch"),
+    "tail deletion did not report a count mismatch",
   );
 }
 
@@ -1647,13 +1759,17 @@ async function createReadyCoverageClaim(input: {
   );
 
   if (input.skipClauses === true) {
-    await db.insert(caseEvents).values({
-      id: randomUUID(),
-      claimId,
-      actor: "worker",
-      type: "POLICY_CLAUSES_SKIPPED",
-      payload: { reason: "NO_POLICY_TEXT" },
-      createdAt: now,
+    await db.transaction(async (tx) => {
+      await appendCaseEvents(tx, [
+        {
+          id: randomUUID(),
+          claimId,
+          actor: "worker",
+          type: "POLICY_CLAUSES_SKIPPED",
+          payload: { reason: "NO_POLICY_TEXT" },
+          createdAt: now,
+        },
+      ]);
     });
   }
 
@@ -2161,6 +2277,14 @@ async function submissionForcedOutageRetriesOnce() {
     ),
     "missing AWAITING_APPROVAL -> SUBMITTED event",
   );
+
+  const audit = await runEffect(getClaimAudit(claimId));
+
+  assert(audit !== null, "submission claim audit is missing");
+  assert(
+    audit.status === "VERIFIED",
+    `expected a verified audit chain, got ${audit.status}`,
+  );
 }
 
 async function submissionDuplicateJobIsNoOp() {
@@ -2382,6 +2506,7 @@ const cases: readonly [string, () => Promise<void>][] = [
   ["restart resumes queued work", restartResumesQueuedWork],
   ["two workers do not duplicate", twoWorkersDoNotDuplicate],
   ["claim transition writes a case event", claimTransitionWritesCaseEvent],
+  ["audit chain detects tampering and tail deletion", auditChainDetectsTampering],
   ["enqueue is idempotent", enqueueIsIdempotent],
   [
     "demo packet matches, cites clauses and flags missing documents",

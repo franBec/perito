@@ -5,7 +5,6 @@ import { Effect, Layer } from "effect";
 
 import {
   approvals,
-  caseEvents,
   claims,
   documents,
   formFields,
@@ -27,6 +26,7 @@ import {
 } from "../../application/ports/submission-repository";
 import type { ApprovalStatus } from "../../domain/approval";
 import { CLAIM_SUBMIT_APPROVAL_TYPE } from "../../domain/claim-submission";
+import { appendCaseEvents } from "./case-event-log";
 
 function toDecision(
   status: ApprovalStatus,
@@ -174,7 +174,7 @@ export const SubmissionRepositoryLive = Layer.effect(
                   });
                 }
 
-                await tx.insert(caseEvents).values([
+                await appendCaseEvents(tx, [
                   {
                     id: randomUUID(),
                     claimId: input.claimId,
@@ -395,14 +395,16 @@ export const SubmissionRepositoryLive = Layer.effect(
                   });
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: input.decidedBy,
-                  type: input.event.type,
-                  payload: input.event.payload,
-                  createdAt: input.event.createdAt,
-                });
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: input.decidedBy,
+                    type: input.event.type,
+                    payload: input.event.payload,
+                    createdAt: input.event.createdAt,
+                  },
+                ]);
 
                 return { kind: "ok" } as const;
               });
@@ -515,7 +517,7 @@ export const SubmissionRepositoryLive = Layer.effect(
                   });
                 }
 
-                await tx.insert(caseEvents).values([
+                await appendCaseEvents(tx, [
                   {
                     id: input.event.id,
                     claimId: input.claimId,
@@ -678,17 +680,19 @@ export const SubmissionRepositoryLive = Layer.effect(
                   });
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: "worker",
-                  type: input.event.type,
-                  payload: {
-                    ...input.event.payload,
-                    attempt: updated.attempts,
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: "worker",
+                    type: input.event.type,
+                    payload: {
+                      ...input.event.payload,
+                      attempt: updated.attempts,
+                    },
+                    createdAt: input.event.createdAt,
                   },
-                  createdAt: input.event.createdAt,
-                });
+                ]);
 
                 return { kind: "ok", attempt: updated.attempts } as const;
               });
@@ -796,31 +800,35 @@ export const SubmissionRepositoryLive = Layer.effect(
 
                   stateChanged = true;
 
-                  await tx.insert(caseEvents).values({
-                    id: randomUUID(),
-                    claimId: input.claimId,
-                    actor: "worker",
-                    type: "CLAIM_STATE_CHANGED",
-                    payload: {
-                      from: "AWAITING_APPROVAL",
-                      to: "SUBMITTED",
-                      version: updated.version,
+                  await appendCaseEvents(tx, [
+                    {
+                      id: randomUUID(),
+                      claimId: input.claimId,
+                      actor: "worker",
+                      type: "CLAIM_STATE_CHANGED",
+                      payload: {
+                        from: "AWAITING_APPROVAL",
+                        to: "SUBMITTED",
+                        version: updated.version,
+                      },
+                      createdAt: input.now,
                     },
-                    createdAt: input.now,
-                  });
+                  ]);
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: "worker",
-                  type: input.event.type,
-                  payload: {
-                    ...input.event.payload,
-                    stateChanged,
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: "worker",
+                    type: input.event.type,
+                    payload: {
+                      ...input.event.payload,
+                      stateChanged,
+                    },
+                    createdAt: input.event.createdAt,
                   },
-                  createdAt: input.event.createdAt,
-                });
+                ]);
 
                 return { kind: "ok", stateChanged } as const;
               });
@@ -927,35 +935,39 @@ export const SubmissionRepositoryLive = Layer.effect(
 
                   stateChanged = true;
 
-                  await tx.insert(caseEvents).values({
-                    id: randomUUID(),
-                    claimId: input.claimId,
-                    actor: "worker",
-                    type: "CLAIM_STATE_CHANGED",
-                    payload: {
-                      from: "AWAITING_APPROVAL",
-                      to: "NEEDS_HUMAN",
-                      version: updated.version,
+                  await appendCaseEvents(tx, [
+                    {
+                      id: randomUUID(),
+                      claimId: input.claimId,
+                      actor: "worker",
+                      type: "CLAIM_STATE_CHANGED",
+                      payload: {
+                        from: "AWAITING_APPROVAL",
+                        to: "NEEDS_HUMAN",
+                        version: updated.version,
+                      },
+                      createdAt: input.now,
                     },
-                    createdAt: input.now,
-                  });
+                  ]);
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: "worker",
-                  type: input.event.type,
-                  payload: {
-                    ...input.event.payload,
-                    attempt: input.attempt,
-                    reason: input.reason,
-                    message: input.message,
-                    terminal: input.terminal,
-                    stateChanged,
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: "worker",
+                    type: input.event.type,
+                    payload: {
+                      ...input.event.payload,
+                      attempt: input.attempt,
+                      reason: input.reason,
+                      message: input.message,
+                      terminal: input.terminal,
+                      stateChanged,
+                    },
+                    createdAt: input.event.createdAt,
                   },
-                  createdAt: input.event.createdAt,
-                });
+                ]);
 
                 return { kind: "ok", status, stateChanged } as const;
               });

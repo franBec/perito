@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/table";
 import {
   documentKindLabel,
+  getClaimAudit,
   getClaimDetail,
   type ClaimDocument,
   type ClaimFactView,
@@ -20,6 +21,7 @@ import {
 } from "@/features/claims";
 import { runQuery } from "@/lib/query";
 
+import { AuditBadge } from "./audit-badge";
 import { ClaimFactsTable } from "./claim-facts-table";
 import { ClaimFormCard } from "./claim-form-card";
 import { ClaimSubmissionCard } from "./claim-submission-card";
@@ -348,9 +350,12 @@ export default async function ClaimDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const claim = await runQuery(getClaimDetail(id));
+  const [claim, audit] = await Promise.all([
+    runQuery(getClaimDetail(id)),
+    runQuery(getClaimAudit(id)),
+  ]);
 
-  if (!claim) {
+  if (!claim || !audit) {
     notFound();
   }
 
@@ -366,9 +371,19 @@ export default async function ClaimDetailPage({
             {claim.id}
           </p>
         </div>
-        <Badge data-testid="claim-state" variant="secondary">
-          {claim.stateLabel}
-        </Badge>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Badge data-testid="claim-state" variant="secondary">
+            {claim.stateLabel}
+          </Badge>
+          <AuditBadge claimId={claim.id} audit={audit} />
+          <Link
+            href={`/claims/${claim.id}/timeline`}
+            data-testid="claim-timeline-link"
+            className="text-sm underline underline-offset-2 hover:text-muted-foreground"
+          >
+            Timeline
+          </Link>
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -456,9 +471,11 @@ export default async function ClaimDetailPage({
       />
 
       {claim.runs.length === 0 ? (
-        <TraceCard run={null} />
+        <TraceCard claimId={claim.id} run={null} />
       ) : (
-        claim.runs.map((run) => <TraceCard key={run.id} run={run} />)
+        claim.runs.map((run) => (
+          <TraceCard key={run.id} claimId={claim.id} run={run} />
+        ))
       )}
 
       <DocumentsCard claimId={claim.id} documents={claim.documents} />

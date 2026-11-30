@@ -65,14 +65,16 @@ Done:
 - BDD flow `@flow:form-fill`; worker smoke covers the fill, the advisor-input completion, the idempotent rerun and the claim-scoped file lookup.
 - Submission through the mock Atlântica insurer gateway: `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on a forced 503 with the same idempotency key, terminal 400 to `NEEDS_HUMAN`, and a receipt card.
 - BDD flow `@flow:submission`; worker smoke covers the approval gate, the 503 retry, the duplicate job, the 400, the missing form and the rejection.
+- Case timeline, per-run trace page and metadata-only trace JSON, with a per-claim SHA-256 `case_events` chain, a tail anchor, an audit badge, an audit page/route and `pnpm audit:chain`.
+- BDD flow `@flow:timeline`; worker smoke covers the chain, payload tampering and tail deletion.
 
 Not done:
 
-- Trace viewer, evals, handover queue.
+- Evals and the handover queue.
 - Live Coolify deployment verification and submission video.
 - Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 12 — Case timeline, trace viewer, audit chain**.
+Next: **Slice 13 — Evals dataset, runner, metrics, dashboard**.
 
 ## Locked decisions
 
@@ -151,7 +153,7 @@ Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `docu
 
 Domain tables to add:
 
-- `tool_calls` — run_id, tool, input, output, error, latency
+- `tool_calls` — stale. Deterministic steps are `agent_steps`. Add `tool_calls` only when a real LLM tool boundary exists.
 - `memories` — scope, key, value, source (P1)
 - `eval_runs`, `eval_cases`, `eval_results` — latest suite and per-case results
 
@@ -171,8 +173,8 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 8 — Client email draft, approval, mock outbox, reply resume
 - [x] Slice 9 — Coverage opinion and escalation rules
 - [x] Slice 10 — Claim form template and fill with provenance
-- [ ] Slice 11 — Submission, idempotency, forced retry, receipt
-- [ ] Slice 12 — Case timeline, trace viewer, audit chain
+- [x] Slice 11 — Submission, idempotency, forced retry, receipt
+- [x] Slice 12 — Case timeline, trace viewer, audit chain
 - [ ] Slice 13 — Evals dataset, runner, metrics, dashboard
 - [ ] Slice 14 — Handover queue and adversarial cases
 - [ ] Slice 15 — Demo reset and demo controls
@@ -500,6 +502,8 @@ Acceptance met: `pnpm verify`, `pnpm test:worker` (26/26), `pnpm test:bdd` (20/2
 
 ### Slice 12 — Case timeline, trace viewer, audit chain
 
+Status: done. Migration `drizzle/0012_noisy_the_hunter.sql`.
+
 Goal: make the agent’s work inspectable.
 
 Build:
@@ -511,12 +515,7 @@ Build:
 - “Audit verified” badge; verification route/script.
 - Redact secrets and raw PII from trace payloads.
 
-Acceptance:
-
-- Every golden-path step appears in the timeline.
-- Trace shows the forced 503 and retry.
-- Hash chain verifies; a tampered row fails.
-- No API key or secret in trace output.
+Acceptance met: `pnpm verify`, `pnpm test:worker` (27/27), `pnpm test:bdd` and `pnpm build` pass. `@flow:timeline` covers the clean demo packet through submission, the timeline events, `Audit verified`, a Coverage trace page and a metadata-only trace JSON. Worker smoke covers the valid chain, payload tampering and tail deletion. `appendCaseEvents` is the only case-event writer and locks the claim row. `claims.audit_head_hash`/`audit_event_count` anchor the tail. Legacy rows are reported as legacy; the migration backfills `seq` and the count, not hashes. The timeline carries submission attempts/retries; the trace page carries model runs. No `tool_calls` table was added because there is no LLM tool loop. Prompt and response text are stored redacted but never rendered or exported.
 
 ### Slice 13 — Evals dataset, runner, metrics, dashboard
 

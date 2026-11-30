@@ -169,6 +169,8 @@ export const claims = pgTable(
     policyMatchMethod: text("policy_match_method"),
     version: integer("version").default(1).notNull(),
     attempts: integer("attempts").default(0).notNull(),
+    auditHeadHash: text("audit_head_hash"),
+    auditEventCount: integer("audit_event_count").default(0).notNull(),
     ...timestamps(),
   },
   (table) => [
@@ -244,6 +246,10 @@ export const caseEvents = pgTable(
       .$type<Record<string, unknown>>()
       .default({})
       .notNull(),
+    seq: integer("seq").notNull(),
+    prevHash: text("prev_hash"),
+    hash: text("hash"),
+    hashVersion: text("hash_version"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -253,6 +259,13 @@ export const caseEvents = pgTable(
       table.claimId,
       table.createdAt,
     ),
+    uniqueIndex("case_events_claim_seq_uq").on(table.claimId, table.seq),
+    uniqueIndex("case_events_claim_hash_uq")
+      .on(table.claimId, table.hash)
+      .where(sql`hash is not null`),
+    uniqueIndex("case_events_claim_prev_hash_uq")
+      .on(table.claimId, table.prevHash)
+      .where(sql`prev_hash is not null`),
   ],
 );
 

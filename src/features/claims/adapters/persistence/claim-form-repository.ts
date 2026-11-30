@@ -32,6 +32,7 @@ import {
   CLAIM_FORM_TEMPLATE_VERSION,
   claimFormFieldConfig,
 } from "../../domain/claim-form";
+import { appendCaseEvents } from "./case-event-log";
 
 const PAST_FORM_STATES: readonly ClaimState[] = [
   "AWAITING_APPROVAL",
@@ -366,36 +367,40 @@ export const ClaimFormRepositoryLive = Layer.effect(
                   state = updated.state;
                   version = updated.version;
 
-                  await tx.insert(caseEvents).values({
-                    id: randomUUID(),
-                    claimId: input.claimId,
-                    actor: "worker",
-                    type: "CLAIM_STATE_CHANGED",
-                    payload: {
-                      from: claimRow.state,
-                      to: updated.state,
-                      version: updated.version,
+                  await appendCaseEvents(tx, [
+                    {
+                      id: randomUUID(),
+                      claimId: input.claimId,
+                      actor: "worker",
+                      type: "CLAIM_STATE_CHANGED",
+                      payload: {
+                        from: claimRow.state,
+                        to: updated.state,
+                        version: updated.version,
+                      },
+                      createdAt: input.now,
                     },
-                    createdAt: input.now,
-                  });
+                  ]);
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: "worker",
-                  type: "CLAIM_FORM_FILLED",
-                  payload: {
-                    documentId,
-                    templateVersion: CLAIM_FORM_TEMPLATE_VERSION,
-                    fieldCount: input.event.fieldCount,
-                    missingRequiredKeys: input.event.missingRequiredKeys,
-                    advisorInputKeys: input.event.advisorInputKeys,
-                    targetState: input.event.targetState,
-                    regenerated: input.event.regenerated,
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: "worker",
+                    type: "CLAIM_FORM_FILLED",
+                    payload: {
+                      documentId,
+                      templateVersion: CLAIM_FORM_TEMPLATE_VERSION,
+                      fieldCount: input.event.fieldCount,
+                      missingRequiredKeys: input.event.missingRequiredKeys,
+                      advisorInputKeys: input.event.advisorInputKeys,
+                      targetState: input.event.targetState,
+                      regenerated: input.event.regenerated,
+                    },
+                    createdAt: input.event.createdAt,
                   },
-                  createdAt: input.event.createdAt,
-                });
+                ]);
 
                 return {
                   kind: "ok" as const,
@@ -498,14 +503,16 @@ export const ClaimFormRepositoryLive = Layer.effect(
                     });
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: input.actor,
-                  type: "CLAIM_FORM_INPUT_SAVED",
-                  payload: input.event.payload,
-                  createdAt: input.event.createdAt,
-                });
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: input.actor,
+                    type: "CLAIM_FORM_INPUT_SAVED",
+                    payload: input.event.payload,
+                    createdAt: input.event.createdAt,
+                  },
+                ]);
 
                 await tx
                   .insert(jobs)
@@ -600,13 +607,17 @@ export const ClaimFormRepositoryLive = Layer.effect(
       markFormFillFailed: (input) =>
         Effect.tryPromise({
           try: async () => {
-            await db.insert(caseEvents).values({
-              id: input.event.id,
-              claimId: input.claimId,
-              actor: "worker",
-              type: "CLAIM_FORM_FAILED",
-              payload: input.event.payload,
-              createdAt: input.event.createdAt,
+            await db.transaction(async (tx) => {
+              await appendCaseEvents(tx, [
+                {
+                  id: input.event.id,
+                  claimId: input.claimId,
+                  actor: "worker",
+                  type: "CLAIM_FORM_FAILED",
+                  payload: input.event.payload,
+                  createdAt: input.event.createdAt,
+                },
+              ]);
             });
           },
           catch: (cause) => new DatabaseError({ cause }),

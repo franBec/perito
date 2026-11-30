@@ -5,7 +5,6 @@ import { Effect, Layer } from "effect";
 
 import {
   approvals,
-  caseEvents,
   checklistItems,
   claims,
   clients,
@@ -26,6 +25,7 @@ import {
 import type { ApprovalStatus } from "../../domain/approval";
 import type { ClaimState } from "../../domain/claim";
 import { canTransitionClaimState } from "../../domain/transitions";
+import { appendCaseEvents } from "./case-event-log";
 
 type DecisionTransactionResult =
   | { kind: "not_found" }
@@ -151,14 +151,16 @@ export const ApprovalRepositoryLive = Layer.effect(
                 return false;
               }
 
-              await tx.insert(caseEvents).values({
-                id: input.event.id,
-                claimId: input.claimId,
-                actor: "worker",
-                type: input.event.type,
-                payload: input.event.payload,
-                createdAt: input.event.createdAt,
-              });
+              await appendCaseEvents(tx, [
+                {
+                  id: input.event.id,
+                  claimId: input.claimId,
+                  actor: "worker",
+                  type: input.event.type,
+                  payload: input.event.payload,
+                  createdAt: input.event.createdAt,
+                },
+              ]);
 
               return true;
             });
@@ -215,16 +217,20 @@ export const ApprovalRepositoryLive = Layer.effect(
       recordSkip: (input) =>
         Effect.tryPromise({
           try: async () => {
-            await db.insert(caseEvents).values({
-              id: input.event.id,
-              claimId: input.claimId,
-              actor: "worker",
-              type: input.event.type,
-              payload: {
-                ...input.event.payload,
-                reason: input.reason,
-              },
-              createdAt: input.event.createdAt,
+            await db.transaction(async (tx) => {
+              await appendCaseEvents(tx, [
+                {
+                  id: input.event.id,
+                  claimId: input.claimId,
+                  actor: "worker",
+                  type: input.event.type,
+                  payload: {
+                    ...input.event.payload,
+                    reason: input.reason,
+                  },
+                  createdAt: input.event.createdAt,
+                },
+              ]);
             });
           },
           catch: (cause) => new DatabaseError({ cause }),
@@ -307,14 +313,16 @@ export const ApprovalRepositoryLive = Layer.effect(
                   })
                   .where(eq(approvals.id, input.approvalId));
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: input.decidedBy,
-                  type: input.event.type,
-                  payload: input.event.payload,
-                  createdAt: input.event.createdAt,
-                });
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: input.decidedBy,
+                    type: input.event.type,
+                    payload: input.event.payload,
+                    createdAt: input.event.createdAt,
+                  },
+                ]);
 
                 return { kind: "ok" } as const;
               }),
@@ -449,27 +457,31 @@ export const ApprovalRepositoryLive = Layer.effect(
                   } as const;
                 }
 
-                await tx.insert(caseEvents).values({
-                  id: input.event.id,
-                  claimId: input.claimId,
-                  actor: input.decidedBy,
-                  type: input.event.type,
-                  payload: input.event.payload,
-                  createdAt: input.event.createdAt,
-                });
-
-                await tx.insert(caseEvents).values({
-                  id: randomUUID(),
-                  claimId: input.claimId,
-                  actor: input.decidedBy,
-                  type: "CLAIM_STATE_CHANGED",
-                  payload: {
-                    from: "DOCS_PENDING",
-                    to: "NEEDS_HUMAN",
-                    version: updated.version,
+                await appendCaseEvents(tx, [
+                  {
+                    id: input.event.id,
+                    claimId: input.claimId,
+                    actor: input.decidedBy,
+                    type: input.event.type,
+                    payload: input.event.payload,
+                    createdAt: input.event.createdAt,
                   },
-                  createdAt: input.now,
-                });
+                ]);
+
+                await appendCaseEvents(tx, [
+                  {
+                    id: randomUUID(),
+                    claimId: input.claimId,
+                    actor: input.decidedBy,
+                    type: "CLAIM_STATE_CHANGED",
+                    payload: {
+                      from: "DOCS_PENDING",
+                      to: "NEEDS_HUMAN",
+                      version: updated.version,
+                    },
+                    createdAt: input.now,
+                  },
+                ]);
 
                 return { kind: "ok" } as const;
               }),

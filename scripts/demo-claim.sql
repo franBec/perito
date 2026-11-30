@@ -96,21 +96,3 @@ on conflict (id) do update set
   version = excluded.version,
   attempts = excluded.attempts,
   updated_at = now();
-
-insert into case_events (
-  id,
-  claim_id,
-  actor,
-  type,
-  payload,
-  created_at
-)
-values (
-  '44444444-4444-4444-8444-444444444444',
-  '33333333-3333-4333-8333-333333333333',
-  'seed',
-  'CLAIM_RECEIVED',
-  '{"state":"RECEIVED"}'::jsonb,
-  now()
-)
-on conflict (id) do nothing;

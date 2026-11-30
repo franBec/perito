@@ -6,7 +6,6 @@ import { Effect, Layer } from "effect";
 import {
   agentRuns,
   agentSteps,
-  caseEvents,
   claims,
   clients,
   documentPages,
@@ -23,6 +22,7 @@ import {
   PolicyClausesRepository,
   type PolicyClausesRepositoryShape,
 } from "../../application/ports/policy-clauses-repository";
+import { appendCaseEvents } from "./case-event-log";
 
 export const PolicyClausesRepositoryLive = Layer.effect(
   PolicyClausesRepository,
@@ -268,14 +268,16 @@ export const PolicyClausesRepositoryLive = Layer.effect(
                 );
               }
 
-              await tx.insert(caseEvents).values({
-                id: input.event.id,
-                claimId: input.claimId,
-                actor: "worker",
-                type: input.event.type,
-                payload: input.event.payload,
-                createdAt: input.event.createdAt,
-              });
+              await appendCaseEvents(tx, [
+                {
+                  id: input.event.id,
+                  claimId: input.claimId,
+                  actor: "worker",
+                  type: input.event.type,
+                  payload: input.event.payload,
+                  createdAt: input.event.createdAt,
+                },
+              ]);
 
               if (input.followUpJobs.length > 0) {
                 await tx
@@ -360,14 +362,16 @@ export const PolicyClausesRepositoryLive = Layer.effect(
                 );
               }
 
-              await tx.insert(caseEvents).values({
-                id: input.event.id,
-                claimId: input.claimId,
-                actor: "worker",
-                type: input.event.type,
-                payload: input.event.payload,
-                createdAt: input.event.createdAt,
-              });
+              await appendCaseEvents(tx, [
+                {
+                  id: input.event.id,
+                  claimId: input.claimId,
+                  actor: "worker",
+                  type: input.event.type,
+                  payload: input.event.payload,
+                  createdAt: input.event.createdAt,
+                },
+              ]);
 
               if (input.followUpJobs.length > 0) {
                 await tx
@@ -398,14 +402,16 @@ export const PolicyClausesRepositoryLive = Layer.effect(
         Effect.tryPromise({
           try: async () => {
             await db.transaction(async (tx) => {
-              await tx.insert(caseEvents).values({
-                id: randomUUID(),
-                claimId: input.claimId,
-                actor: "worker",
-                type: "POLICY_CLAUSES_SKIPPED",
-                payload: { reason: input.reason },
-                createdAt: input.now,
-              });
+              await appendCaseEvents(tx, [
+                {
+                  id: randomUUID(),
+                  claimId: input.claimId,
+                  actor: "worker",
+                  type: "POLICY_CLAUSES_SKIPPED",
+                  payload: { reason: input.reason },
+                  createdAt: input.now,
+                },
+              ]);
 
               if (input.followUpJobs.length > 0) {
                 await tx
