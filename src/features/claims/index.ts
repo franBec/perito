@@ -78,11 +78,20 @@ export { regenerateClaimForm } from "./application/use-cases/regenerate-claim-fo
 export { rejectClientEmail } from "./application/use-cases/reject-client-email";
 export { rejectSubmission } from "./application/use-cases/reject-submission";
 export { requestSubmissionApproval } from "./application/use-cases/request-submission-approval";
+export { resetDemoData } from "./application/use-cases/reset-demo-data";
+export type {
+  DemoResetCounts,
+  DemoResetInput,
+} from "./application/ports/demo-reset-repository";
 export { resolveEscalation } from "./application/use-cases/resolve-escalation";
 export { saveClaimFormInputs } from "./application/use-cases/save-claim-form-inputs";
 export { simulateClientReply } from "./application/use-cases/simulate-client-reply";
 export { submitClaim } from "./application/use-cases/submit-claim";
 export { transitionClaim } from "./application/use-cases/transition-claim";
+export {
+  claimWaitingForWorker,
+  claimStateWaitingForWorker,
+} from "./application/worker-progress";
 export { CLAIM_FACTS_PROMPT_VERSION } from "./application/claim-facts-prompt";
 export { COVERAGE_PROMPT_VERSION } from "./application/coverage-prompt";
 export { POLICY_CLAUSES_PROMPT_VERSION } from "./application/policy-clauses-prompt";

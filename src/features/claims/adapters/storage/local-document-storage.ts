@@ -1,4 +1,11 @@
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import { Effect, Layer } from "effect";
@@ -74,6 +81,37 @@ export const LocalDocumentStorageLive = Layer.succeed(DocumentStorage, {
               cause,
             });
           }
+        }
+      }
+    }),
+
+  clearExcept: (keepClaimIds) =>
+    Effect.promise(async () => {
+      const keep = new Set(keepClaimIds);
+      let entries: string[];
+
+      try {
+        entries = await readdir(uploadRoot);
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code !== "ENOENT") {
+          logger.warn("Could not list the upload directory", { cause });
+        }
+
+        return;
+      }
+
+      for (const entry of entries) {
+        if (keep.has(entry)) {
+          continue;
+        }
+
+        try {
+          await rm(resolveStoragePath(entry), { recursive: true, force: true });
+        } catch (cause) {
+          logger.warn("Could not clear an uploaded claim directory", {
+            entry,
+            cause,
+          });
         }
       }
     }),

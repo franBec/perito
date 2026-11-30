@@ -21,6 +21,9 @@ export interface DocumentStorageShape {
 
   remove(storageKeys: readonly string[]): Effect.Effect<void, never>;
 
+  /** Removes every stored upload whose top-level claim directory is not kept. */
+  clearExcept(keepClaimIds: readonly string[]): Effect.Effect<void, never>;
+
   read(storageKey: string): Effect.Effect<Uint8Array, AppError>;
 }
 

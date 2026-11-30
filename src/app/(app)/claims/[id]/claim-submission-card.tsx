@@ -64,14 +64,16 @@ export function ClaimSubmissionCard({
   claimId,
   state,
   submission,
+  initialSimulateOutage = false,
 }: {
   claimId: string;
   state: ClaimState;
   submission: ClaimSubmissionView;
+  initialSimulateOutage?: boolean;
 }) {
   const router = useRouter();
   const [reason, setReason] = useState("");
-  const [simulateOutage, setSimulateOutage] = useState(false);
+  const [simulateOutage, setSimulateOutage] = useState(initialSimulateOutage);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<
     "request" | "approve" | "reject" | null

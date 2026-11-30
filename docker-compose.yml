@@ -29,6 +29,9 @@ services:
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}
       DEMO_EMAIL: ${DEMO_EMAIL:-demo@perito.pt}
       DEMO_PASSWORD: ${DEMO_PASSWORD:?DEMO_PASSWORD is required}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      DEMO_RESET_TOKEN: ${DEMO_RESET_TOKEN:-}
+      DEMO_NOW: ${DEMO_NOW:-}
       EMAIL_GATEWAY: ${EMAIL_GATEWAY:-mock}
       INSURER_GATEWAY: ${INSURER_GATEWAY:-mock}
       LLM_MODE: ${LLM_MODE:-live}
