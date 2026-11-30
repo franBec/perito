@@ -492,7 +492,7 @@ check-documents -> DOCS_PENDING
 - The email card is a route-local client island between the checklist and the
   facts table. It renders the pending draft, the sent message with the mock
   outbox line, the rejection reason, and the reply control after approval.
-  `/approvals` stays a placeholder until Slice 14.
+  `/approvals` is the cross-claim queue; see "Handover queue and resume".
 - The seeded claim has no documents; the email flow is proven through the demo
   packet. The worker is local-only until Slice 16, so production claims stay at
   `RECEIVED`.
@@ -538,8 +538,8 @@ worker: assess-coverage
   clause readiness. Post-model rules, in order: exclusion match, not covered,
   needs review, confidence below 70.
 - Only `COVERED` at confidence 70 or higher moves `READY -> COVERAGE_CHECKED`.
-  Every other outcome moves `READY -> NEEDS_HUMAN`. `NEEDS_HUMAN` has no resume
-  edge until Slice 14.
+  Every other outcome moves `READY -> NEEDS_HUMAN`. The escalation card and the
+  handover queue own the resume edge.
 - A pre-model escalation writes an `ESCALATED` coverage run, no calls, an `OPEN`
   escalation and `COVERAGE_ESCALATED`. A model failure writes a `FAILED` run,
   `NEEDS_HUMAN`, `COVERAGE_MODEL_FAILED` and `COVERAGE_FAILED`, then fails the
@@ -694,8 +694,9 @@ FORM_FILLED
   claim-dead sink, not a business failure sink.
 - Rejection writes `REJECTED`, the reason and the actor, moves
   `AWAITING_APPROVAL -> NEEDS_HUMAN`, and writes `CLAIM_SUBMIT_REJECTED` plus
-  `CLAIM_STATE_CHANGED`. No submission row and no job. The resume edge belongs
-  to Slice 14.
+  `CLAIM_STATE_CHANGED` and an OPEN `SUBMISSION_REJECTED` escalation. No
+  submission row and no job. The resume edge is the handover resolve
+  transaction.
 - Idempotency is structural: `submissions.claim_id` unique, `reference` unique,
   `idempotency_key` unique, and the approval row is locked. A duplicate job
   reads `SUBMITTED` and completes with `ALREADY_SUBMITTED`; it does not call the
@@ -710,10 +711,91 @@ FORM_FILLED
   `SUBMITTED`, `REJECTED`, `FAILED`. It is a route-local client island; the
   server page passes `ClaimSubmissionView`. The demo outage checkbox is on the
   card while the approval is pending; Slice 15 moves demo controls to
-  `/settings`. `/approvals` stays a placeholder until Slice 14.
+  `/settings`. `/approvals` is the cross-claim queue; see
+  "Handover queue and resume".
 - The seeded claim has no documents and never shows a submission. BDD uses the
   demo packet. The worker is local-only until Slice 16, so a production claim
   stays at `AWAITING_APPROVAL` after approval.
+
+## Handover queue and resume
+
+The agent stops when a person must decide. Every stop writes an escalation row
+with a reason; the advisor reads the evidence and records a decision that moves
+the claim on.
+
+```text
+worker step -> NEEDS_HUMAN
+  -> saveExtraction / saveMatch / rejectEmail / rejectSubmission / recordFailure
+     / saveCoverageOutcome
+  -> one tx: claim state, events, OPEN escalation row
+  -> /handover: reason, detail, evidence, recommended action, age/SLA
+  -> advisor assigns and resolves
+  -> one tx: escalation RESOLVED, claim transition, ESCALATION_RESOLVED,
+     CLAIM_STATE_CHANGED, COVERAGE_OVERRIDDEN when applicable,
+     follow-up job with a resume key
+  -> worker runs the resumed step
+```
+
+- `escalations` is the single handover record. Slice 9 wrote coverage reasons
+  only; the facts step, the policy match, the email rejection, the submission
+  rejection and a terminal submission failure now write their own row in the
+  same claim-locked transaction as the state change and the event.
+- One `OPEN` row per claim (`escalations_open_claim_uq`). Every writer inserts
+  with `onConflictDoNothing`, so a duplicate delivery cannot create a second
+  open row. A resolve sets `RESOLVED` and frees the slot for a later handover.
+- `escalations` stores `resolution`, `resolved_by`, `resolved_at` and
+  `resolution_note`. `runId` points at the trace when the stop came from a model
+  run. The recommended action, the SLA hours and the allowed actions are a pure
+  playbook in `domain/handover.ts`; they are never stored.
+- The resume plan is also pure (`resumePlan`). It is the only place that pairs a
+  reason with an action and a target state. The resolve transaction re-checks
+  the plan, checks `canTransitionClaimState` and locks both rows.
+- `NEEDS_HUMAN` has six resume edges: `RECEIVED`, `MATCHED`, `DOCS_PENDING`,
+  `READY`, `COVERAGE_CHECKED`, `FORM_FILLED`, plus `DEAD`. It is not a blanket
+  edge. A reason/action pair outside the playbook is refused.
+- Actions: `RERUN_FACTS` -> `RECEIVED`; `ASSIGN_POLICY` -> `MATCHED` with
+  `policy_match_method = ADVISOR` and a clause + checklist job; `RERUN_COVERAGE`
+  -> `READY`; `OVERRIDE_COVERAGE` -> `COVERAGE_CHECKED` with a fill job;
+  `REDRAFT_EMAIL` -> `DOCS_PENDING` with a draft job; `REVISE_SUBMISSION` ->
+  `FORM_FILLED` with no job; `CLOSE` -> `DEAD`.
+- Injury and unsupported claim types can only be closed. A coverage verdict, a
+  prompt-injection signal and a low-confidence assessment can be overridden with
+  a required note. The override writes `COVERAGE_OVERRIDDEN` and the coverage
+  card shows `OVERRIDDEN`: Perito did not confirm coverage, the advisor decided.
+  No assessment row is written.
+- `REVISE_SUBMISSION` does not enqueue a refill. A refill would rewrite the PDF
+  after the advisor pins a new approval and fail the submission hash check. The
+  advisor edits or regenerates from the form card, then requests approval.
+- Resume keys keep the first key and append `:resume:{escalationId}`: facts,
+  clauses, checklist, coverage and form. Email and submission approvals keep the
+  first key and append the number of prior approvals of the same type. The key
+  is bounded by real handovers, not by clicks.
+- A resumed approval step accepts `resume` in the job payload and bypasses only
+  the stale guard (`ALREADY_EXTRACTED`, `ALREADY_ASSESSED`, `ALREADY_DRAFTED`).
+- Resubmission after a failed submission reuses the single `submissions` row:
+  new approval, new hash, new idempotency key, status `PENDING`, attempts stay
+  cumulative. The row id never changes.
+- `/handover` lists `OPEN` rows oldest first (breached first in the header
+  counts), with the reason, detail, recommended action, age/SLA, assignee,
+  evidence links (facts, first citation, trace run, approval, submission,
+  timeline) and a resolve form. `/handover` and `/claims/{id}` are revalidated
+  after a decision.
+- `/approvals` lists pending `EMAIL_SEND` and `CLAIM_SUBMIT` approvals across
+  claims, oldest first, with age/SLA and a stale badge when the claim left the
+  state that owns the gate. Approving from the queue is "approve as drafted";
+  the claim card owns the email editor and the outage toggle.
+- Eval claims are hidden from both queues (`claims.is_eval = false`). The eval
+  runner stops at `DOCS_PENDING` and leaves pending email approvals behind.
+- The seeded adversarial cases are inputs only: `scripts/demo-handover.sql`
+  writes four claims with documents, page text, cited facts and policy clauses,
+  plus one job each. The worker produces the escalation and the trace. Both
+  seeds run the same SQL; `seed.mjs` writes the hashed seed event itself. The
+  inserts never update an existing row, so a restart cannot undo a decision.
+- Production shows the four handovers once the Slice 16 worker drains the seeded
+  jobs. Before that the claims stay at `READY` or `TRIAGED`.
+- The resolve transaction never writes `outbox` or `submissions`. A handover
+  decision can create a draft approval or a submission approval request, but
+  never a send.
 
 ## Case timeline, trace viewer and audit chain
 
@@ -839,7 +921,7 @@ scripts/run-evals.ts
 - `pnpm test:arch`: dependency-cruiser plus policy tests.
 - `pnpm test:worker`: real-DB worker smoke on `perito_e2e`, including the audit chain tamper and tail-deletion cases and eval claim isolation.
 - `pnpm eval:mock`: real-DB eval suite on `perito_e2e`, fixture LLM, no network.
-- `pnpm test:bdd`: Playwright + playwright-bdd against Next.js and Postgres. `@flow:timeline` covers the timeline, audit badge/page and trace JSON. `@flow:evals` covers the eval dashboard and claim isolation.
+- `pnpm test:bdd`: Playwright + playwright-bdd against Next.js and Postgres. `@flow:timeline` covers the timeline, audit badge/page and trace JSON. `@flow:evals` covers the eval dashboard and claim isolation. `@flow:approvals` covers the cross-claim email queue. `@flow:handover` covers the seeded adversarial cases and a reject -> redraft -> resume round trip.
 - `pnpm verify`: format check, lint, typecheck, arch, unit.
 - `pnpm format`: prettier over the repo. `src/components/ui` and `.opencode`
   are ignored, so generated and agent files keep their own style.

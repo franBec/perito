@@ -52,11 +52,15 @@ Claim intake, PDF text extraction, citation-backed fact extraction, policy match
 - Submission through the mock Atlântica gateway: a `CLAIM_SUBMIT` approval gate, one receipt per claim, worker retry on a forced 503 with the same idempotency key, a non-retryable 400 that hands the claim to a human, and a receipt card with the gateway, timestamp, reference and attempt count.
 - Case timeline, per-run trace page and metadata-only trace JSON. Every claim has a SHA-256 `case_events` chain with a tail anchor, an audit badge and an authenticated audit page/route.
 - Synthetic eval suite: 18 cases through the real pipeline, `eval_runs`/`eval_cases`/`eval_results`, field accuracy, checklist F1, escalation precision/recall, pass rate, latency and cost, with the latest run on `/evals`.
-- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email, the coverage pre-check, the claim form fill, the submission, the timeline/audit/trace flow and the eval dashboard.
+- Real `/approvals` queue for pending client emails and submission approvals, oldest first, with age/SLA, a stale badge and inline approve/reject.
+- `/handover` queue for every reason the agent stops: reason, detail, evidence links (facts, policy clauses, trace, timeline), a recommended next step, age/SLA, assign and resolve.
+- Audited resolve and resume: re-run facts, assign a policy, re-run coverage, record an advisor coverage decision, redraft the client email, or revise a failed submission. Each decision writes the resolution, the claim transition, the case events and the next job in one transaction.
+- Four seeded adversarial cases (injury, exclusion, unmatched policy, prompt injection) built from real documents, facts and clauses; the worker produces the escalation and the trace.
+- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email, the coverage pre-check, the claim form fill, the submission, the timeline/audit/trace flow, the eval dashboard, the approvals queue and the handover queue.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, PT-PT client communications.
 
-Next: handover queue and demo controls.
+Next: demo reset and demo controls.
 
 ## Tech stack
 
