@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
@@ -73,6 +74,25 @@ export const checklistItemStatusEnum = pgEnum(
   "checklist_item_status",
   checklistItemStatusValues,
 );
+
+export const approvalTypeValues = ["EMAIL_SEND"] as const;
+
+export const approvalTypeEnum = pgEnum("approval_type", approvalTypeValues);
+
+export const approvalStatusValues = [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+] as const;
+
+export const approvalStatusEnum = pgEnum(
+  "approval_status",
+  approvalStatusValues,
+);
+
+export const outboxStatusValues = ["QUEUED", "SENT", "FAILED"] as const;
+
+export const outboxStatusEnum = pgEnum("outbox_status", outboxStatusValues);
 
 const timestamps = () => ({
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -309,5 +329,65 @@ export const checklistItems = pgTable(
       foreignColumns: [documents.claimId, documents.id],
       name: "checklist_items_claim_evidence_fk",
     }).onDelete("cascade"),
+  ],
+);
+
+export const approvals = pgTable(
+  "approvals",
+  {
+    id: text("id").primaryKey(),
+    claimId: text("claim_id")
+      .notNull()
+      .references(() => claims.id, { onDelete: "cascade" }),
+    type: approvalTypeEnum("type").notNull(),
+    status: approvalStatusEnum("status").default("PENDING").notNull(),
+    payload: jsonb("payload")
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    reason: text("reason"),
+    ...timestamps(),
+  },
+  (table) => [
+    index("approvals_claim_id_created_at_idx").on(
+      table.claimId,
+      table.createdAt,
+    ),
+    uniqueIndex("approvals_idempotency_key_idx").on(table.idempotencyKey),
+    uniqueIndex("approvals_pending_claim_type_idx")
+      .on(table.claimId, table.type)
+      .where(sql`status = 'PENDING'`),
+  ],
+);
+
+export const outbox = pgTable(
+  "outbox",
+  {
+    id: text("id").primaryKey(),
+    claimId: text("claim_id")
+      .notNull()
+      .references(() => claims.id, { onDelete: "cascade" }),
+    approvalId: text("approval_id")
+      .notNull()
+      .references(() => approvals.id, { onDelete: "cascade" }),
+    toEmail: text("to_email").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    status: outboxStatusEnum("status").default("QUEUED").notNull(),
+    providerMessageId: text("provider_message_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    ...timestamps(),
+  },
+  (table) => [
+    index("outbox_claim_id_created_at_idx").on(
+      table.claimId,
+      table.createdAt,
+    ),
+    uniqueIndex("outbox_approval_id_idx").on(table.approvalId),
+    uniqueIndex("outbox_idempotency_key_idx").on(table.idempotencyKey),
   ],
 );
