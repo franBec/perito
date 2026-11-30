@@ -51,6 +51,8 @@ RECEIVED → TRIAGED → MATCHED → DOCS_CHECKED → DOCS_PENDING → READY
 8. **Request submission approval → approve.** The mock gateway returns 503, the worker retries, the receipt appears with two attempts.
 9. `/handover` holds the four seeded adversarial cases. `/evals` shows the last eval run. `/claims/<id>/timeline` shows the hash chain.
 
+The model is live, so a run can stop: a low-confidence fact, an exclusion, an unmatched policy or a prompt-injection signal all land in `/handover` with the reason and a recommended action. Re-run fact extraction there, or start over from `/settings` → **Reset demo data**. Stopping is the designed behaviour, not a bug: the coverage pre-check is a pre-check, and the advisor decides.
+
 ## Screenshots
 
 | Facts with citations                 | Coverage pre-check                         |
