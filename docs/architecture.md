@@ -587,6 +587,93 @@ worker: fill-claim-form
   and stops at `COVERAGE_CHECKED` with two advisor inputs. `@flow:form-fill`
   completes them and reaches `FORM_FILLED`. The demo packet stays four files.
 
+## Submission, idempotency and the mock insurer
+
+The claim leaves the desk only after a human approval. The worker submits it
+through the mock Atlântica gateway, retries transient failures with the same
+idempotency key, and writes exactly one receipt.
+
+```text
+FORM_FILLED
+  -> advisor requests submission approval
+  -> one tx: approvals(PENDING) + FORM_FILLED -> AWAITING_APPROVAL,
+     CLAIM_SUBMIT_REQUESTED, CLAIM_STATE_CHANGED
+  -> advisor approves
+  -> one tx: submissions(PENDING) + approval(APPROVED) + submit-claim job,
+     CLAIM_SUBMIT_APPROVED
+  -> worker: submit-claim
+  -> read the pinned claim form and verify the hash
+  -> record attempt (submissions.attempts + 1, SUBMISSION_ATTEMPT)
+  -> InsurerGateway.submit (mock)
+  -> 503: submissions(RETRYING) + SUBMISSION_RETRY; job retries
+  -> success: submissions(SUBMITTED) + AWAITING_APPROVAL -> SUBMITTED,
+     SUBMISSION_SUCCEEDED, CLAIM_STATE_CHANGED
+  -> claim detail: receipt card
+```
+
+- The gate is explicit. `requestSubmissionApproval` creates the
+  `CLAIM_SUBMIT` approval and moves `FORM_FILLED -> AWAITING_APPROVAL` in one
+  transaction. No submission row exists before the approval is approved. The
+  approval key is `approval:CLAIM_SUBMIT:{claimId}`; the partial unique index
+  allows one pending approval per claim and type.
+- `approveSubmission` writes the `submissions` row and the `submit-claim` job
+  inside the decision transaction. The gateway is never called by the server
+  action. This is the opposite of the email path on purpose: the email gateway
+  is synchronous and the outbox is the durable record; the insurer gateway
+  needs worker retries.
+- `InsurerGateway` is a capability slice in `features/insurer`. The mock adapter
+  is side-effect free. `INSURER_GATEWAY=mock` is the only supported mode;
+  composition fails fast otherwise. The port takes the claim id, the policy
+  number, the PDF bytes, the idempotency key, the attempt number and the demo
+  outage flag. The worker reads the bytes from `DocumentStorage`; the adapter
+  never touches storage or the database.
+- The mock reference is deterministic from the idempotency key:
+  `ATL-<10 hex>`. Same key, same receipt. `simulateOutage` fails only attempt 1.
+  A blank policy number returns a non-retryable 400. The outage flag lives on
+  the durable `submissions` row, so a reload and a worker restart cannot lose
+  it. Process memory is never used.
+- `submissions` is claim-scoped and unique on `claim_id`, `approval_id`,
+  `idempotency_key` and `reference`. One row per claim, updated per attempt.
+  `form_document_id` uses the composite FK to `documents(claim_id, id)`;
+  `form_sha256` pins the approved PDF. `submitted_at` and `reference` are the
+  receipt. There is no per-attempt table; `submissions.attempts` and the case
+  events carry the attempt history.
+- The request, the approve action and the worker all read the form bytes and
+  compare the pinned hash. A changed form is a terminal `FORM_CHANGED` failure.
+  The claim form repository already refuses to regenerate after
+  `AWAITING_APPROVAL`, so the pin is a second line of defence.
+- Retry: `processNextJob` reschedules only when `AppError.retryable` is true and
+  attempts remain. The claim stays `AWAITING_APPROVAL` between attempts; the
+  submission row is `RETRYING` and the card says so. `RETRYING` remains
+  unreachable as a claim state. The roadmap's "retryable failures return to the
+  previous state" holds in effect: the claim never left the pre-submit state.
+- Terminal failure: a non-retryable 400 or an exhausted 503 writes
+  `submissions(FAILED)`, `SUBMISSION_FAILED`, and moves
+  `AWAITING_APPROVAL -> NEEDS_HUMAN`. The job dead-letters. `DEAD` stays the
+  claim-dead sink, not a business failure sink.
+- Rejection writes `REJECTED`, the reason and the actor, moves
+  `AWAITING_APPROVAL -> NEEDS_HUMAN`, and writes `CLAIM_SUBMIT_REJECTED` plus
+  `CLAIM_STATE_CHANGED`. No submission row and no job. The resume edge belongs
+  to Slice 14.
+- Idempotency is structural: `submissions.claim_id` unique, `reference` unique,
+  `idempotency_key` unique, and the approval row is locked. A duplicate job
+  reads `SUBMITTED` and completes with `ALREADY_SUBMITTED`; it does not call the
+  gateway. A crash between the gateway call and the commit leaves the row
+  `RETRYING`; the next attempt re-calls with the same key and writes the same
+  reference.
+- `submissions.attempts` counts gateway attempts; `jobs.attempts` counts
+  deliveries. The card shows the submission attempts. `claims.attempts` stays
+  unused.
+- The receipt card sits after the claim form card and before the escalation
+  card. States: `NONE`, `READY`, `AWAITING_APPROVAL`, `SUBMITTING`,
+  `SUBMITTED`, `REJECTED`, `FAILED`. It is a route-local client island; the
+  server page passes `ClaimSubmissionView`. The demo outage checkbox is on the
+  card while the approval is pending; Slice 15 moves demo controls to
+  `/settings`. `/approvals` stays a placeholder until Slice 14.
+- The seeded claim has no documents and never shows a submission. BDD uses the
+  demo packet. The worker is local-only until Slice 16, so a production claim
+  stays at `AWAITING_APPROVAL` after approval.
+
 ## Tests
 
 - `pnpm test:unit`: pure domain logic, adapter mapping, retry classification.

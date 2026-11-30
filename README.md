@@ -49,11 +49,12 @@ Claim intake, PDF text extraction, citation-backed fact extraction, policy match
 - Coverage and escalation cards on the claim page, always labelled "Pre-check for advisor review".
 - Deterministic Atlântica claim form fill with `pdf-lib`: a committed AcroForm template, one filled PDF per claim, field-level provenance (extracted fact, policy record, client record, computed or advisor input) and a claim-scoped preview/download route.
 - Advisor input on the form card for the missing fields; the claim only reaches `FORM_FILLED` once every required field is present.
-- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email, the coverage pre-check and the claim form fill.
+- Submission through the mock Atlântica gateway: a `CLAIM_SUBMIT` approval gate, one receipt per claim, worker retry on a forced 503 with the same idempotency key, a non-retryable 400 that hands the claim to a human, and a receipt card with the gateway, timestamp, reference and attempt count.
+- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email, the coverage pre-check, the claim form fill and the submission.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, PT-PT client communications.
 
-Next: submission, traces and evals.
+Next: traces and evals.
 
 ## Tech stack
 

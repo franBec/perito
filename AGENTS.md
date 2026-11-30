@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission is next. The worker is local-only until Slice 16 adds the Compose service.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission through the mock insurer gateway works: a `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on 503, terminal 400 to `NEEDS_HUMAN`, and a receipt card. The worker is local-only until Slice 16 adds the Compose service.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -280,6 +280,24 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - Coverage, client email and checklist BDD scenarios still end at `COVERAGE_CHECKED` because the demo inputs are missing. `@flow:form-fill` completes the inputs and ends at `FORM_FILLED`.
 - Unit tests cover the pure mapping, the committed template contract and the fill/flatten adapter with no network. Worker smoke covers the fill, the advisor-input completion, the idempotent rerun and the claim-scoped file lookup.
 
+## Submission notes
+
+- `InsurerGateway` lives in `features/insurer`: port, mock adapter, `INSURER_GATEWAY_MODES = ["mock"]`, `assertSupportedInsurerGateway`. The mock adapter is side-effect free. `INSURER_GATEWAY=mock` is the only supported mode; composition throws otherwise.
+- The port takes `{ claimId, policyNumber, formPdf: { filename, bytes }, idempotencyKey, attempt, simulateOutage }`. The worker reads the bytes from `DocumentStorage`; the adapter never touches storage or the DB. The roadmap's `submit(claim, formPdf, idempotencyKey)` is the same contract in spirit.
+- The mock reference is `ATL-${sha256(idempotencyKey).slice(0, 10).toUpperCase()}`. Same key, same receipt. `simulateOutage && attempt === 1` returns a retryable 503. A blank `policyNumber` returns a non-retryable 400.
+- The gate is an explicit advisor action: `requestSubmissionApproval` creates the `CLAIM_SUBMIT` approval and moves `FORM_FILLED -> AWAITING_APPROVAL` in one transaction. Key `approval:CLAIM_SUBMIT:{claimId}`. No submission row before approval.
+- `approveSubmission` writes the `submissions` row and the `submit-claim:{claimId}` job inside the decision transaction. The gateway is called by the worker, never by the server action. This differs from the email path on purpose.
+- `submissions` is one row per claim, unique on `claim_id`, `approval_id`, `idempotency_key` and `reference`. `form_document_id` uses the composite FK to `documents(claim_id, id)`. `form_sha256` pins the approved PDF. `attempts`, `reference`, `submitted_at`, `last_error`, `simulate_outage`.
+- The request, the approve action and the worker read the form bytes and compare the pinned hash. A changed form is a terminal `FORM_CHANGED` failure. `claim-form-repository.formGuard` already refuses regeneration after `AWAITING_APPROVAL`.
+- The claim stays `AWAITING_APPROVAL` between attempts. The submission row is `PENDING`/`RETRYING`; `RETRYING` remains unreachable as a claim state. The card shows "Submitting".
+- Terminal failure (non-retryable 400 or exhausted 503) writes `submissions(FAILED)`, `SUBMISSION_FAILED`, moves `AWAITING_APPROVAL -> NEEDS_HUMAN`, and dead-letters the job. `DEAD` stays the claim-dead sink.
+- Rejection writes `REJECTED`, the reason, the actor, `AWAITING_APPROVAL -> NEEDS_HUMAN`, `CLAIM_SUBMIT_REJECTED` and `CLAIM_STATE_CHANGED`. No submission row, no job. The resume edge belongs to Slice 14.
+- Duplicate delivery: the step reads `SUBMITTED`/`FAILED`/not-awaiting and completes with a skip result. It does not call the gateway. The unique keys and the mock's same-key-same-receipt are the backstops.
+- `submissions.attempts` counts gateway attempts. `jobs.attempts` counts deliveries. `claims.attempts` stays unused. Do not repurpose it.
+- The receipt card sits after the form card and before the escalation card. States: `NONE`, `READY`, `AWAITING_APPROVAL`, `SUBMITTING`, `SUBMITTED`, `REJECTED`, `FAILED`. `/approvals` stays a placeholder until Slice 14.
+- BDD `@flow:submission` covers the clean packet through the form-fill advisor inputs, the request, the approve with the forced outage, 2 attempts, one receipt, and the reject path. Worker smoke covers the approval gate, the 503 retry, the duplicate job, the 400, the missing form and the reject.
+- `e2e/global-setup.ts` sets `WORKER_BACKOFF_BASE_MS=100` and `WORKER_BACKOFF_MAX_MS=500` so the forced outage retries in under a second. Production defaults are unchanged.
+
 ## Effect notes
 
 - Effect 4 uses `Context.Service`, not `Context.Tag`.
@@ -457,6 +475,18 @@ Full process: `docs/pr-workflow.md`.
 - `pnpm claim-form:template` rewrites the committed PDF. Keep the diff limited to `assets/claim-form` and bump `CLAIM_FORM_TEMPLATE_VERSION` when a field changes.
 - The claim form file route serves only `kind = CLAIM_FORM`. Do not widen it to packet uploads; uploads are never served.
 - The demo claim form stays at `COVERAGE_CHECKED` until the advisor supplies the event date and place. Do not derive them from the policy period or add a packet file to make the demo reach `FORM_FILLED` by itself.
+- `submissions.claim_id` is unique: one submission row per claim. Do not switch to per-attempt rows without replacing the "approval required before any row" proof and the unique keys.
+- `approveSubmission` must keep the submission insert, the approval update and the `submit-claim` job insert in one transaction. A crash between them would leave an approved approval without a worker job.
+- The worker calls the insurer gateway; the server action never does. Do not move the gateway call into `approveSubmission`, or a slow gateway blocks the human decision and loses the retry.
+- The form hash is pinned at request time and checked at approve and at submit. Never regenerate the form after `AWAITING_APPROVAL`; the repository already blocks it, and the hash check is the second line of defence.
+- `submissions.simulate_outage` is the durable demo flag. Do not read `process.env` or process memory in the worker for the outage; the attempt number comes from the row.
+- The mock 400 is triggered by a blank policy number. Do not add a `simulateRejection` flag for the worker-smoke 400 case; the direct-insert fixture is enough.
+- `RETRYING` stays unreachable as a claim state. The submission row carries it. Do not add `AWAITING_APPROVAL <-> RETRYING` edges without updating every guard and the transition tests.
+- A rejected submission approval moves to `NEEDS_HUMAN` with no resume edge. The form is frozen. Slice 14 owns the resume path.
+- `claims.attempts` is unused. `submissions.attempts` and `jobs.attempts` are the counters.
+- `e2e/global-setup.ts` must set the fast worker backoff for the forced outage. Without it the submission BDD waits on the production 1s/2s backoff.
+- `ALTER TYPE "approval_type" ADD VALUE 'CLAIM_SUBMIT'` is in migration 0011. PG 17 allows it in a transaction because the new value is not used in the same transaction. If the migration runner changes, split the enum addition from the table.
+- The production worker does not exist until Slice 16. An approved submission in production stays at `AWAITING_APPROVAL`. Do not claim the production demo submits claims.
 
 - `pnpm-workspace.yaml` allows the `esbuild` build script. Without it, `tsx`, `vitest` and `drizzle-kit` fail.
 - `scripts/seed.ts` must call `client.end()` or the process hangs.

@@ -63,15 +63,16 @@ Done:
 - BDD flow `@flow:coverage`; worker smoke covers the clean covered case, injury, exclusion, no-clause and repeated-job paths.
 - Deterministic Atlântica claim form fill: committed `pdf-lib` AcroForm template, `form_fields` provenance, `CLAIM_FORM` document with a claim-scoped file route, advisor input for missing required fields, and `COVERAGE_CHECKED -> FORM_FILLED` only when the form is complete.
 - BDD flow `@flow:form-fill`; worker smoke covers the fill, the advisor-input completion, the idempotent rerun and the claim-scoped file lookup.
+- Submission through the mock Atlântica insurer gateway: `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on a forced 503 with the same idempotency key, terminal 400 to `NEEDS_HUMAN`, and a receipt card.
+- BDD flow `@flow:submission`; worker smoke covers the approval gate, the 503 retry, the duplicate job, the 400, the missing form and the rejection.
 
 Not done:
 
-- Submission and receipt.
 - Trace viewer, evals, handover queue.
 - Live Coolify deployment verification and submission video.
 - Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 11 — Submission, idempotency, forced retry, receipt**.
+Next: **Slice 12 — Case timeline, trace viewer, audit chain**.
 
 ## Locked decisions
 
@@ -146,12 +147,11 @@ Rules:
 
 Auth tables already exist: `user`, `session`, `account`, `verification`.
 
-Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `form_fields`, `agent_runs`, `agent_steps`, `llm_calls`.
+Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `form_fields`, `submissions`, `agent_runs`, `agent_steps`, `llm_calls`.
 
 Domain tables to add:
 
 - `tool_calls` — run_id, tool, input, output, error, latency
-- `submissions` — claim_id, gateway, idempotency_key, status, receipt, submitted_at
 - `memories` — scope, key, value, source (P1)
 - `eval_runs`, `eval_cases`, `eval_results` — latest suite and per-case results
 
@@ -473,6 +473,8 @@ Acceptance met: `pnpm verify`, `pnpm test:worker` (20/20) and `pnpm test:bdd` pa
 
 ### Slice 11 — Submission, idempotency, forced retry, receipt
 
+Status: done. Migration `drizzle/0011_aspiring_malcolm_colcord.sql`.
+
 Goal: submit the claim through a mock gateway and prove retry safety.
 
 Build:
@@ -493,6 +495,8 @@ Acceptance:
 - Only one successful submission exists.
 - Duplicate job does not create a second receipt.
 - Non-retryable 400 dead-letters with reason.
+
+Acceptance met: `pnpm verify`, `pnpm test:worker` (26/26), `pnpm test:bdd` (20/20) and `pnpm build` pass. `@flow:submission` covers the clean demo packet through the form-fill advisor inputs, the explicit approval request, the forced 503, the retry with the same idempotency key, the single receipt and the reject path. Worker smoke covers the approval gate, the 503 retry, the duplicate job, the 400, the missing form and the rejection. `InsurerGateway` lives in `features/insurer`; `INSURER_GATEWAY=mock` is the only mode. `submissions` is one row per claim, unique on `claim_id`, `approval_id`, `idempotency_key` and `reference`. The form PDF is pinned by `form_sha256`. The claim stays `AWAITING_APPROVAL` between attempts; `RETRYING` remains unreachable as a claim state. Terminal failures move to `NEEDS_HUMAN` and dead-letter the job. `/approvals` stays a placeholder until Slice 14 and the demo outage toggle stays on the submission card until Slice 15.
 
 ### Slice 12 — Case timeline, trace viewer, audit chain
 
