@@ -21,6 +21,7 @@ import {
 import { runQuery } from "@/lib/query";
 
 import { ClaimFactsTable } from "./claim-facts-table";
+import { ChecklistCard } from "./checklist-card";
 import { PolicyCard } from "./policy-card";
 import { TraceCard } from "./trace-card";
 
@@ -381,6 +382,12 @@ export default async function ClaimDetailPage({
         policy={claim.policy}
         match={claim.policyMatch}
         clauses={claim.policyClauses}
+      />
+
+      <ChecklistCard
+        claimId={claim.id}
+        state={claim.state}
+        checklist={claim.checklist}
       />
 
       <ExtractedFacts

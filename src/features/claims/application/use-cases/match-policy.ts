@@ -63,6 +63,12 @@ export const matchPolicy = Effect.fn("matchPolicy")(
           payload: { claimId: input.claimId },
           idempotencyKey: `extract-policy-clauses:${input.claimId}`,
         },
+        {
+          id: randomUUID(),
+          step: "check-documents",
+          payload: { claimId: input.claimId },
+          idempotencyKey: `check-documents:${input.claimId}`,
+        },
       ];
 
       yield* repository.saveMatch({

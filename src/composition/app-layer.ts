@@ -3,6 +3,7 @@ import { Layer } from "effect";
 import { FileDemoPacketSourceLive } from "@/features/claims/adapters/demo/file-demo-packet-source";
 import { UnpdfTextExtractorLive } from "@/features/claims/adapters/extraction/unpdf-text-extractor";
 import { ClaimFactsRepositoryLive } from "@/features/claims/adapters/persistence/claim-facts-repository";
+import { ChecklistRepositoryLive } from "@/features/claims/adapters/persistence/checklist-repository";
 import { ClaimsRepositoryLive } from "@/features/claims/adapters/persistence/claims-repository";
 import { PolicyClausesRepositoryLive } from "@/features/claims/adapters/persistence/policy-clauses-repository";
 import { PolicyMatchRepositoryLive } from "@/features/claims/adapters/persistence/policy-match-repository";
@@ -29,6 +30,7 @@ export const AppLayer = Layer.mergeAll(
   ClaimFactsRepositoryLive.pipe(Layer.provide(DbLive)),
   PolicyMatchRepositoryLive.pipe(Layer.provide(DbLive)),
   PolicyClausesRepositoryLive.pipe(Layer.provide(DbLive)),
+  ChecklistRepositoryLive.pipe(Layer.provide(DbLive)),
   JobsRepositoryLive.pipe(Layer.provide(DbLive)),
   LocalDocumentStorageLive,
   FileDemoPacketSourceLive,

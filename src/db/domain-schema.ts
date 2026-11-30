@@ -1,5 +1,7 @@
 import {
+  boolean,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -7,6 +9,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
@@ -57,6 +60,18 @@ export const documentExtractionStatusValues = [
 export const documentExtractionStatusEnum = pgEnum(
   "document_extraction_status",
   documentExtractionStatusValues,
+);
+
+export const checklistItemStatusValues = [
+  "PRESENT",
+  "MISSING",
+  "INVALID",
+  "NEEDS_REVIEW",
+] as const;
+
+export const checklistItemStatusEnum = pgEnum(
+  "checklist_item_status",
+  checklistItemStatusValues,
 );
 
 const timestamps = () => ({
@@ -152,7 +167,10 @@ export const documents = pgTable(
       .defaultNow()
       .notNull(),
   },
-  (table) => [index("documents_claim_id_idx").on(table.claimId)],
+  (table) => [
+    index("documents_claim_id_idx").on(table.claimId),
+    unique("documents_claim_id_id_unique").on(table.claimId, table.id),
+  ],
 );
 
 export const documentPages = pgTable(
@@ -257,5 +275,39 @@ export const policyClauses = pgTable(
       table.claimId,
       table.clauseRef,
     ),
+  ],
+);
+
+export const checklistItems = pgTable(
+  "checklist_items",
+  {
+    id: text("id").primaryKey(),
+    claimId: text("claim_id")
+      .notNull()
+      .references(() => claims.id, { onDelete: "cascade" }),
+    itemKey: text("item_key").notNull(),
+    label: text("label").notNull(),
+    required: boolean("required").notNull(),
+    status: checklistItemStatusEnum("status").notNull(),
+    evidenceDocumentId: text("evidence_document_id"),
+    detail: text("detail"),
+    position: integer("position").notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index("checklist_items_claim_id_idx").on(table.claimId),
+    index("checklist_items_claim_id_position_idx").on(
+      table.claimId,
+      table.position,
+    ),
+    uniqueIndex("checklist_items_claim_id_item_key_idx").on(
+      table.claimId,
+      table.itemKey,
+    ),
+    foreignKey({
+      columns: [table.claimId, table.evidenceDocumentId],
+      foreignColumns: [documents.claimId, documents.id],
+      name: "checklist_items_claim_evidence_fk",
+    }).onDelete("cascade"),
   ],
 );

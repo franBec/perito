@@ -4,6 +4,7 @@ import type {
   AgentRunStatus,
   LlmCallStatus,
 } from "../domain/agent-trace";
+import type { ChecklistItemStatus } from "../domain/checklist";
 import type { ClaimFactField } from "../domain/claim-facts";
 import type {
   DocumentExtractionStatus,
@@ -73,6 +74,38 @@ export type ClaimPolicyClausesView = {
   items: PolicyClauseView[];
 };
 
+export type ClaimChecklistEvidence = {
+  documentId: string;
+  filename: string;
+  kind: DocumentKind;
+  mime: string;
+};
+
+export type ClaimChecklistItemView = {
+  key: string;
+  label: string;
+  required: boolean;
+  status: ChecklistItemStatus;
+  detail: string | null;
+  evidence: ClaimChecklistEvidence | null;
+};
+
+export type ClaimChecklistCounts = {
+  present: number;
+  missing: number;
+  invalid: number;
+  needsReview: number;
+  required: number;
+  requiredPresent: number;
+};
+
+export type ClaimChecklistView = {
+  status: "PENDING" | "DOCS_PENDING" | "READY";
+  checkedAt: Date | null;
+  counts: ClaimChecklistCounts;
+  items: ClaimChecklistItemView[];
+};
+
 export type ClaimDetail = {
   id: string;
   state: ClaimState;
@@ -82,6 +115,7 @@ export type ClaimDetail = {
   policy: ClaimDetailPolicy | null;
   policyMatch: ClaimPolicyMatchView;
   policyClauses: ClaimPolicyClausesView;
+  checklist: ClaimChecklistView;
   documents: ClaimDocument[];
   facts: ClaimFactView[];
   runs: ClaimRunView[];

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { AppServices } from "@/effect/runtime";
 import {
+  checkDocuments,
   extractClaimFacts,
   extractDocumentPages,
   extractPolicyClauses,
@@ -15,7 +16,7 @@ const extractionPayloadSchema = z.object({
   documentId: z.string().min(1),
 });
 
-const claimFactsPayloadSchema = z.object({
+const claimIdPayloadSchema = z.object({
   claimId: z.string().min(1),
 });
 
@@ -56,7 +57,7 @@ export const workerHandlers: JobHandlers<AppServices> = {
   },
 
   "extract-claim-facts": (job) => {
-    const parsed = claimFactsPayloadSchema.safeParse(job.payload);
+    const parsed = claimIdPayloadSchema.safeParse(job.payload);
 
     if (!parsed.success) {
       return Effect.fail(
@@ -71,7 +72,7 @@ export const workerHandlers: JobHandlers<AppServices> = {
   },
 
   "match-policy": (job) => {
-    const parsed = claimFactsPayloadSchema.safeParse(job.payload);
+    const parsed = claimIdPayloadSchema.safeParse(job.payload);
 
     if (!parsed.success) {
       return Effect.fail(
@@ -86,7 +87,7 @@ export const workerHandlers: JobHandlers<AppServices> = {
   },
 
   "extract-policy-clauses": (job) => {
-    const parsed = claimFactsPayloadSchema.safeParse(job.payload);
+    const parsed = claimIdPayloadSchema.safeParse(job.payload);
 
     if (!parsed.success) {
       return Effect.fail(
@@ -95,6 +96,21 @@ export const workerHandlers: JobHandlers<AppServices> = {
     }
 
     return extractPolicyClauses({
+      claimId: parsed.data.claimId,
+      now: () => new Date(),
+    }).pipe(Effect.asVoid);
+  },
+
+  "check-documents": (job) => {
+    const parsed = claimIdPayloadSchema.safeParse(job.payload);
+
+    if (!parsed.success) {
+      return Effect.fail(
+        new InternalError({ message: "Invalid document checklist job payload" }),
+      );
+    }
+
+    return checkDocuments({
       claimId: parsed.data.claimId,
       now: () => new Date(),
     }).pipe(Effect.asVoid);

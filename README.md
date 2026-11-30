@@ -29,7 +29,7 @@ The app is deployed as a synthetic demo. No real client data.
 
 ## Status
 
-Claim intake, PDF text extraction, citation-backed fact extraction and policy match work. What works today:
+Claim intake, PDF text extraction, citation-backed fact extraction, policy match and the document checklist work. What works today:
 
 - Next.js 16 App Router, Tailwind 4, shadcn dashboard shell.
 - Better Auth email/password login with a seeded demo advisor.
@@ -43,11 +43,12 @@ Claim intake, PDF text extraction, citation-backed fact extraction and policy ma
 - LLM claim fact extraction with page citations, confidence badges, repair/fallback and a per-call trace.
 - Deterministic policy match by policy number, NIF or name + plate, with `UNMATCHED_POLICY` escalation.
 - Coverage clause map with exact quotes, page citations and a policy card on the claim page.
-- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction and policy match.
+- Config-driven Atlântica document checklist with present/missing/invalid/needs-review items, evidence links and `DOCS_PENDING`.
+- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match and the document checklist.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, prepared for PT-PT client communications.
 
-Next: checklist, approvals, coverage check, form fill, submission, traces and evals.
+Next: client email and approvals, coverage check, form fill, submission, traces and evals.
 
 ## Tech stack
 

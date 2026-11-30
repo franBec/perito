@@ -6,6 +6,7 @@ import { Effect, Layer } from "effect";
 import {
   agentRuns,
   caseEvents,
+  checklistItems,
   claims,
   clients,
   documentPages,
@@ -18,6 +19,8 @@ import {
 } from "@/db/schema";
 import { Db } from "@/effect/services/db";
 import type {
+  ClaimChecklistItemView,
+  ClaimChecklistView,
   ClaimDetail,
   ClaimFactView,
   ClaimPolicyClausesView,
@@ -33,6 +36,7 @@ import {
   type ClaimsRepositoryShape,
 } from "../../application/ports/claims-repository";
 import { claimStateLabel, type ClaimState } from "../../domain/claim";
+import { summarizeChecklist } from "../../domain/checklist";
 import {
   CLAIM_FACT_FIELDS,
   claimFactDisplayValue,
@@ -181,6 +185,63 @@ export const ClaimsRepositoryLive = Layer.effect(
               .from(documents)
               .where(eq(documents.claimId, id))
               .orderBy(asc(documents.createdAt), asc(documents.id));
+
+            const checklistRows = await db
+              .select({
+                itemKey: checklistItems.itemKey,
+                label: checklistItems.label,
+                required: checklistItems.required,
+                status: checklistItems.status,
+                detail: checklistItems.detail,
+                evidenceDocumentId: checklistItems.evidenceDocumentId,
+                position: checklistItems.position,
+                checkedAt: checklistItems.checkedAt,
+              })
+              .from(checklistItems)
+              .where(eq(checklistItems.claimId, id))
+              .orderBy(asc(checklistItems.position));
+
+            const documentsById = new Map(
+              documentRows.map((document) => [document.id, document]),
+            );
+            const checklistItemViews: ClaimChecklistItemView[] =
+              checklistRows.map((checklistRow) => {
+                const evidenceDocument =
+                  checklistRow.evidenceDocumentId === null
+                    ? null
+                    : (documentsById.get(
+                        checklistRow.evidenceDocumentId,
+                      ) ?? null);
+
+                return {
+                  key: checklistRow.itemKey,
+                  label: checklistRow.label,
+                  required: checklistRow.required,
+                  status: checklistRow.status,
+                  detail: checklistRow.detail,
+                  evidence:
+                    evidenceDocument === null
+                      ? null
+                      : {
+                          documentId: evidenceDocument.id,
+                          filename: evidenceDocument.filename,
+                          kind: evidenceDocument.kind,
+                          mime: evidenceDocument.mime,
+                        },
+                };
+              });
+            const checklistSummary = summarizeChecklist(checklistItemViews);
+            const checklist: ClaimChecklistView = {
+              status:
+                checklistItemViews.length === 0
+                  ? "PENDING"
+                  : checklistSummary.hasMissingRequired
+                    ? "DOCS_PENDING"
+                    : "READY",
+              checkedAt: checklistRows[0]?.checkedAt ?? null,
+              counts: checklistSummary.counts,
+              items: checklistItemViews,
+            };
 
             const factRows = await db
               .select({
@@ -439,6 +500,7 @@ export const ClaimsRepositoryLive = Layer.effect(
               policy,
               policyMatch,
               policyClauses: clausesView,
+              checklist,
               documents: documentRows,
               facts,
               runs,

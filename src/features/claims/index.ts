@@ -1,4 +1,8 @@
 export type {
+  ClaimChecklistCounts,
+  ClaimChecklistEvidence,
+  ClaimChecklistItemView,
+  ClaimChecklistView,
   ClaimDetail,
   ClaimDetailClient,
   ClaimDetailPolicy,
@@ -15,6 +19,7 @@ export type {
   DocumentTextView,
   PolicyClauseView,
 } from "./application/dto";
+export { checkDocuments } from "./application/use-cases/check-documents";
 export { createClaimFromPacket } from "./application/use-cases/create-claim-from-packet";
 export { createDemoClaim } from "./application/use-cases/create-demo-claim";
 export { extractClaimFacts } from "./application/use-cases/extract-claim-facts";
@@ -33,6 +38,11 @@ export {
 } from "./domain/agent-trace";
 export { claimFactsSchema } from "./domain/claim-facts";
 export type { ClaimFactField, ClaimFacts } from "./domain/claim-facts";
+export {
+  CHECKLIST_ITEM_STATUSES,
+  checklistItemStatusLabel,
+  type ChecklistItemStatus,
+} from "./domain/checklist";
 export {
   COVERAGE_TOPICS,
   coverageTopicLabel,
