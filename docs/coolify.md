@@ -119,8 +119,9 @@ Markdown-only merges skip deploy and production smoke.
 
 ### Demo reset
 
-`/settings` has the reset control behind the demo login. For a machine or a
-script, the API requires `DEMO_RESET_TOKEN`:
+`/settings` has the reset control. It asks for `DEMO_RESET_TOKEN` when one is
+configured; the demo login alone is not enough. In production an unset token
+disables the reset. For a machine or a script, the API requires the same token:
 
 ```bash
 curl -fsS -X POST https://perito.pollito.tech/api/demo/reset \

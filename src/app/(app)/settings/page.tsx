@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { listClaims, listPendingApprovals } from "@/features/claims";
 import { getLatestEvalRun } from "@/features/evals";
+import { demoResetMode } from "@/lib/demo-token";
 import { env } from "@/lib/env";
 import { runQuery } from "@/lib/query";
 import { requireSession } from "@/lib/session";
@@ -53,6 +54,11 @@ export default async function SettingsPage() {
       ageMinutes: approval.ageMinutes,
     }));
 
+  const resetMode = demoResetMode({
+    token: env.DEMO_RESET_TOKEN,
+    nodeEnv: env.NODE_ENV,
+  });
+
   return (
     <div className="space-y-6 px-4 lg:px-6">
       <div>
@@ -66,7 +72,10 @@ export default async function SettingsPage() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <DemoResetCard evalRunning={evalRun?.status === "RUNNING"} />
+        <DemoResetCard
+          mode={resetMode}
+          evalRunning={evalRun?.status === "RUNNING"}
+        />
         <DemoPacketCard />
         <ClientReplyCard claims={replyCandidates} />
         <InsurerOutageCard approvals={outageCandidates} />
@@ -119,8 +128,18 @@ export default async function SettingsPage() {
             <RuntimeRow label="Email gateway" value={env.EMAIL_GATEWAY} />
             <RuntimeRow label="Insurer gateway" value={env.INSURER_GATEWAY} />
             <RuntimeRow
-              label="Reset API token"
-              value={env.DEMO_RESET_TOKEN ? "configured" : "not set"}
+              label="Reset token"
+              value={
+                resetMode === "TOKEN"
+                  ? "required"
+                  : resetMode === "DISABLED"
+                    ? "disabled"
+                    : "open (dev)"
+              }
+            />
+            <RuntimeRow
+              label="Reset API"
+              value={env.DEMO_RESET_TOKEN ? "token required" : "disabled"}
             />
             <p className="pt-2 text-xs text-muted-foreground">
               The worker is local only until Slice 16. In production, claims

@@ -1,5 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
+export type DemoResetMode = "TOKEN" | "OPEN" | "DISABLED";
+
 function digest(value: string): Buffer {
   return createHash("sha256").update(value, "utf8").digest();
 }
@@ -21,4 +23,36 @@ export function verifyDemoResetToken(
   }
 
   return timingSafeEqual(digest(provided), digest(expected));
+}
+
+/**
+ * The settings reset fails closed in production. Without a configured token it
+ * stays open in development and test so the local demo keeps one-click reset.
+ * The API never uses the open mode; it is always token-only.
+ */
+export function demoResetMode(input: {
+  token: string | undefined;
+  nodeEnv: "development" | "test" | "production";
+}): DemoResetMode {
+  if (input.token !== undefined && input.token.length > 0) {
+    return "TOKEN";
+  }
+
+  return input.nodeEnv === "production" ? "DISABLED" : "OPEN";
+}
+
+export function isDemoResetAuthorized(input: {
+  mode: DemoResetMode;
+  provided: string;
+  expected: string | undefined;
+}): boolean {
+  if (input.mode === "OPEN") {
+    return true;
+  }
+
+  if (input.mode === "DISABLED") {
+    return false;
+  }
+
+  return verifyDemoResetToken(input.provided, input.expected);
 }

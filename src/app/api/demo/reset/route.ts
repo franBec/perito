@@ -28,6 +28,8 @@ function readToken(request: Request): string | null {
 }
 
 export const POST = routeHandler(async (request) => {
+  // The machine endpoint is token-only in every environment. The settings
+  // action uses the same token, but with an open development fallback.
   const expected = env.DEMO_RESET_TOKEN;
 
   if (expected === undefined) {

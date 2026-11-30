@@ -90,7 +90,7 @@ Copy `.env.example` to `.env`. Required:
 - `DEMO_EMAIL`
 - `DEMO_PASSWORD`
 - `DEMO_MODE` (default `true`; shows the demo banner)
-- `DEMO_RESET_TOKEN` (optional; 32+ chars; gates `POST /api/demo/reset`)
+- `DEMO_RESET_TOKEN` (optional; 32+ chars; gates the settings reset and `POST /api/demo/reset`; unset in production disables the reset)
 - `DEMO_NOW` (optional ISO date; fixes only the seeded audit event date)
 - `EMAIL_GATEWAY=mock`
 - `INSURER_GATEWAY=mock`
@@ -333,7 +333,7 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - `scripts/demo-seed.json` is the single seed id/event list. `seed.ts`, `seed.mjs` and the reset read it. `scripts/case-event-hash.mjs` mirrors the TS hash; `demo-seed.test.ts` pins parity with `caseEventHash`.
 - Uploads: `DocumentStorage.clearExcept(evalClaimIds)` lists `UPLOAD_DIR` and removes every entry that is not an eval claim id. It also removes orphan files and never touches eval uploads.
 - The reset runs in one transaction with `pg_advisory_xact_lock(2147483001)`. Jobs are deleted first. A handler that already holds the claim row lock makes the reset wait; a late writer for a deleted random-id claim fails its FK. The residual fixed-id window is documented; reset is a demo action, not a concurrent workload.
-- `DEMO_RESET_TOKEN` gates `POST /api/demo/reset` only; the UI action is behind login. The token is compared with SHA-256 plus `timingSafeEqual`. No token configured -> 404; wrong token -> 403; body must be `{ "confirm": "RESET" }`.
+- `DEMO_RESET_TOKEN` gates both the settings reset and `POST /api/demo/reset`. The settings card asks for the token when one is configured; login alone is not enough. With no token, development and test stay open and production disables the reset. The token is compared with SHA-256 plus `timingSafeEqual`. The API returns 404 when no token is configured, 403 for a wrong one, and the body must be `{ "confirm": "RESET" }`.
 - `DEMO_MODE` (default true) shows the banner in the `(app)` layout.
 - `DEMO_NOW` fixes the seeded event date in `seed.ts`, `seed.mjs` and the reset. It never touches the worker: escalation age is real worker time, so seeded handover SLA is not deterministic. Do not thread a clock into the worker.
 - `/settings` mirrors the demo packet and client reply actions and links to the submission gate with `?outage=1`. The outage flag stays on `submissions.simulate_outage`; there is no global toggle table.
@@ -618,7 +618,7 @@ Full process: `docs/pr-workflow.md`.
 - The reset deletes only non-eval claims. Eval claims and their uploads stay; `clearExcept` keeps those directories by claim id.
 - `scripts/demo-seed.json` must be copied into the Docker image. A missing copy fails the reset and the boot seed.
 - The `-- @@statement` marker must stay a SQL comment. It is the only split point the reset uses.
-- The reset API is token-only; the settings action is login-only. Do not add the token to the UI unless the stage flow changes.
+- The reset API is token-only in every environment. The settings reset asks for the same token when configured; without it, production disables the reset and development stays open. The published demo password alone must never wipe the workspace.
 - `seed.mjs` cannot import the TS hash. `scripts/case-event-hash.mjs` plus the parity test is the guard; keep them in sync.
 - Auto-refresh must not treat `DOCS_PENDING`, `NEEDS_HUMAN` or `FORM_FILLED` as pending. Those wait for a person and would poll forever.
 - The reset advisory lock key is fixed at `2147483001`. Do not reuse it for another maintenance task.
