@@ -386,6 +386,7 @@ export const approvals = pgTable(
       table.claimId,
       table.createdAt,
     ),
+    index("approvals_status_created_at_idx").on(table.status, table.createdAt),
     uniqueIndex("approvals_idempotency_key_idx").on(table.idempotencyKey),
     uniqueIndex("approvals_pending_claim_type_idx")
       .on(table.claimId, table.type)

@@ -2,6 +2,7 @@ export const POLICY_MATCH_METHODS = [
   "POLICY_NUMBER",
   "NIF",
   "NAME_PLATE",
+  "ADVISOR",
 ] as const;
 
 export type PolicyMatchMethod = (typeof POLICY_MATCH_METHODS)[number];
@@ -10,6 +11,7 @@ export const POLICY_MATCH_METHOD_LABELS = {
   POLICY_NUMBER: "Policy number",
   NIF: "NIF",
   NAME_PLATE: "Name + plate",
+  ADVISOR: "Advisor",
 } satisfies Record<PolicyMatchMethod, string>;
 
 export function policyMatchMethodLabel(method: PolicyMatchMethod): string {

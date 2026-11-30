@@ -4,6 +4,7 @@ import {
   coverageClauseRoleEnum,
   coverageVerdictEnum,
   escalationReasonEnum,
+  escalationResolutionEnum,
   escalationStatusEnum,
 } from "@/db/coverage-schema";
 import {
@@ -12,6 +13,7 @@ import {
   ESCALATION_REASONS,
   ESCALATION_STATUSES,
 } from "@/features/claims/domain/coverage";
+import { ESCALATION_RESOLUTION_ACTIONS } from "@/features/claims/domain/handover";
 
 describe("coverage schema contract", () => {
   it("matches the domain escalation reasons", () => {
@@ -20,6 +22,12 @@ describe("coverage schema contract", () => {
 
   it("matches the domain escalation statuses", () => {
     expect(escalationStatusEnum.enumValues).toEqual([...ESCALATION_STATUSES]);
+  });
+
+  it("matches the domain escalation resolutions", () => {
+    expect(escalationResolutionEnum.enumValues).toEqual([
+      ...ESCALATION_RESOLUTION_ACTIONS,
+    ]);
   });
 
   it("matches the domain coverage verdicts", () => {

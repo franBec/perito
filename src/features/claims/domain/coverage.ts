@@ -53,6 +53,11 @@ export const ESCALATION_REASONS = [
   "LOW_CONFIDENCE",
   "COVERAGE_NO_CLAUSES",
   "COVERAGE_MODEL_FAILED",
+  "CLAIM_FACTS_LOW_CONFIDENCE",
+  "CLAIM_FACTS_FAILED",
+  "CLIENT_EMAIL_REJECTED",
+  "SUBMISSION_REJECTED",
+  "SUBMISSION_FAILED",
 ] as const;
 
 export type EscalationReason = (typeof ESCALATION_REASONS)[number];
@@ -68,6 +73,11 @@ export const ESCALATION_REASON_LABELS = {
   LOW_CONFIDENCE: "Low confidence",
   COVERAGE_NO_CLAUSES: "No policy clauses to cite",
   COVERAGE_MODEL_FAILED: "Coverage model failed",
+  CLAIM_FACTS_LOW_CONFIDENCE: "Claim facts need review",
+  CLAIM_FACTS_FAILED: "Fact extraction failed",
+  CLIENT_EMAIL_REJECTED: "Client email rejected",
+  SUBMISSION_REJECTED: "Submission rejected",
+  SUBMISSION_FAILED: "Submission failed",
 } satisfies Record<EscalationReason, string>;
 
 export function escalationReasonLabel(reason: EscalationReason): string {
@@ -568,7 +578,7 @@ export function evaluateCoverageVerdict(
 }
 
 export type ClaimCoverageStatus =
-  CoverageVerdict | "NONE" | "PENDING" | "ESCALATED" | "FAILED";
+  CoverageVerdict | "NONE" | "PENDING" | "ESCALATED" | "OVERRIDDEN" | "FAILED";
 
 const COVERAGE_REACHABLE_STATES: readonly ClaimState[] = [
   "READY",
@@ -584,7 +594,12 @@ export function deriveCoverageStatus(input: {
   assessmentVerdict: CoverageVerdict | null;
   runStatus: "COMPLETED" | "ESCALATED" | "FAILED" | "RUNNING" | null;
   hasOpenEscalation: boolean;
+  overridden?: boolean;
 }): ClaimCoverageStatus {
+  if (input.overridden === true) {
+    return "OVERRIDDEN";
+  }
+
   if (input.runStatus === "FAILED") {
     return "FAILED";
   }

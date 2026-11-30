@@ -24,6 +24,11 @@ export const escalationReasonValues = [
   "LOW_CONFIDENCE",
   "COVERAGE_NO_CLAUSES",
   "COVERAGE_MODEL_FAILED",
+  "CLAIM_FACTS_LOW_CONFIDENCE",
+  "CLAIM_FACTS_FAILED",
+  "CLIENT_EMAIL_REJECTED",
+  "SUBMISSION_REJECTED",
+  "SUBMISSION_FAILED",
 ] as const;
 
 export const escalationReasonEnum = pgEnum(
@@ -36,6 +41,21 @@ export const escalationStatusValues = ["OPEN", "RESOLVED"] as const;
 export const escalationStatusEnum = pgEnum(
   "escalation_status",
   escalationStatusValues,
+);
+
+export const escalationResolutionValues = [
+  "RERUN_FACTS",
+  "ASSIGN_POLICY",
+  "RERUN_COVERAGE",
+  "OVERRIDE_COVERAGE",
+  "REDRAFT_EMAIL",
+  "REVISE_SUBMISSION",
+  "CLOSE",
+] as const;
+
+export const escalationResolutionEnum = pgEnum(
+  "escalation_resolution",
+  escalationResolutionValues,
 );
 
 export const coverageVerdictValues = [
@@ -136,6 +156,10 @@ export const escalations = pgTable(
     detail: text("detail"),
     status: escalationStatusEnum("status").default("OPEN").notNull(),
     assignedTo: text("assigned_to"),
+    resolution: escalationResolutionEnum("resolution"),
+    resolvedBy: text("resolved_by"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolutionNote: text("resolution_note"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -145,6 +169,7 @@ export const escalations = pgTable(
   },
   (table) => [
     index("escalations_claim_created_idx").on(table.claimId, table.createdAt),
+    index("escalations_status_created_idx").on(table.status, table.createdAt),
     uniqueIndex("escalations_open_claim_uq")
       .on(table.claimId)
       .where(sql`status = 'OPEN'`),
