@@ -37,7 +37,7 @@ export type ChecklistItemRecord = {
 
 export type ChecklistFollowUpJob = {
   id: string;
-  step: "draft-client-email";
+  step: "draft-client-email" | "assess-coverage";
   payload: { claimId: string };
   idempotencyKey: string;
 };

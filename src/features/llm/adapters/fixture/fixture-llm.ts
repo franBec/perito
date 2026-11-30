@@ -156,6 +156,37 @@ function found(value: string, hit: LineHit): FixtureCitedString {
   };
 }
 
+function foundInjury(value: boolean, hit: LineHit): FixtureCitedBoolean {
+  return {
+    value,
+    confidence: 95,
+    citation: {
+      documentId: hit.documentId,
+      pageNumber: hit.pageNumber,
+      quote: hit.line,
+    },
+  };
+}
+
+function injuryField(
+  metadata: LlmGenerateObjectInput<unknown>["metadata"],
+): FixtureCitedBoolean {
+  const positive = findLine(metadata, "Lesão: Sim");
+  const positiveAlt = positive ?? findLine(metadata, "Ferido: Sim");
+
+  if (positiveAlt !== null) {
+    return foundInjury(true, positiveAlt);
+  }
+
+  const negative = findLine(metadata, "Lesão: Não");
+
+  if (negative !== null) {
+    return foundInjury(false, negative);
+  }
+
+  return MISSING_INJURY;
+}
+
 function stringField(
   metadata: LlmGenerateObjectInput<unknown>["metadata"],
   needle: string,
@@ -185,7 +216,7 @@ export function generateFixtureFacts(
     eventPlace: MISSING,
     description: stringField(metadata, "Descrição:"),
     counterparty: MISSING,
-    injury: MISSING_INJURY,
+    injury: injuryField(metadata),
   };
 }
 
@@ -264,6 +295,71 @@ export function generateFixturePolicyClauses(
   return { clauses };
 }
 
+export function generateFixtureCoverage(
+  metadata: LlmGenerateObjectInput<unknown>["metadata"],
+): unknown {
+  const coverage = metadata.coverage;
+
+  if (coverage === undefined) {
+    throw new Error("The fixture coverage metadata is missing.");
+  }
+
+  const clauses = coverage.clauses;
+  const description = coverage.claim.description ?? "";
+  const exclusion = clauses.find(
+    (clause) => clause.coverageTopic === "EXCLUSION",
+  );
+
+  if (
+    exclusion !== undefined &&
+    /sem carta|sem licen[çc]a|sem habilita/i.test(description)
+  ) {
+    return {
+      verdict: "NOT_COVERED",
+      summary:
+        "The policy excludes damage caused by a driver without a valid licence.",
+      citedClauseRefs: [exclusion.clauseRef],
+      matchedExclusions: [exclusion.clauseRef],
+      franchiseClauseRef: null,
+      notificationDeadline: null,
+      notificationClauseRef: null,
+      confidence: 92,
+    };
+  }
+
+  const franchise = clauses.find(
+    (clause) => clause.coverageTopic === "FRANCHISE",
+  );
+  const deadline = clauses.find(
+    (clause) => clause.coverageTopic === "NOTIFICATION_DEADLINE",
+  );
+  const coverageClause = clauses.find(
+    (clause) => clause.coverageTopic === "COVERAGE",
+  );
+  const citedClauseRefs = [
+    franchise?.clauseRef,
+    deadline?.clauseRef,
+    coverageClause?.clauseRef,
+  ].filter((clauseRef): clauseRef is string => clauseRef !== undefined);
+
+  if (citedClauseRefs.length === 0) {
+    throw new Error("The fixture coverage metadata has no citable clause.");
+  }
+
+  const franquia = (coverage.policy.franquiaCents / 100).toFixed(2);
+
+  return {
+    verdict: "COVERED",
+    summary: `Collision damage is covered by the policy. The franquia is €${franquia}.`,
+    citedClauseRefs,
+    matchedExclusions: [],
+    franchiseClauseRef: franchise?.clauseRef ?? null,
+    notificationDeadline: deadline === undefined ? null : "Eight days",
+    notificationClauseRef: deadline?.clauseRef ?? null,
+    confidence: 92,
+  };
+}
+
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
@@ -275,6 +371,7 @@ type FixtureGenerator = (
 const FIXTURE_GENERATORS: Record<string, FixtureGenerator> = {
   claim_facts: generateFixtureFacts,
   policy_clauses: generateFixturePolicyClauses,
+  coverage_assessment: generateFixtureCoverage,
 };
 
 export const FixtureLlm: LlmShape = {
