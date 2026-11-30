@@ -399,7 +399,7 @@ Acceptance met: `pnpm verify`, `pnpm test:worker` (11/11) and `pnpm test:bdd` (1
 
 ### Slice 8 — Client email, approval, mock outbox, reply resume
 
-Status: done. Migration `drizzle/0008_tranquil_ted_forrester.sql`.
+Status: done. Commit `5d7abaf`. Migration `drizzle/0008_tranquil_ted_forrester.sql`.
 
 Goal: agent answers the client, but a human sends it.
 
