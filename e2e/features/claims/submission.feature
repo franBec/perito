@@ -24,7 +24,10 @@ Feature: Claim submission and receipt
     When I request submission approval
     Then I eventually see the claim submission status "Awaiting approval"
     And I eventually see the claim state "Awaiting approval"
-    When I enable the simulated insurer outage
+    When I open the approvals page
+    Then I eventually see a submission approval for "atlantica-claim-form.pdf"
+    When I open the claim page from the submission approval
+    And I enable the simulated insurer outage
     And I approve the submission
     Then I eventually see the claim submission status "Submitted"
     And I eventually see the claim state "Submitted"

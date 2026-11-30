@@ -67,9 +67,9 @@ function caseEventHash(input) {
     .digest("hex");
 }
 
-async function ensureSeedCaseEvent(tx, now) {
+async function ensureSeedCaseEvent(tx, now, input) {
   const [existing] = await tx`
-    select id from case_events where id = ${SEEDED_EVENT_ID} limit 1
+    select id from case_events where id = ${input.eventId} limit 1
   `;
 
   if (existing) {
@@ -77,7 +77,7 @@ async function ensureSeedCaseEvent(tx, now) {
   }
 
   const [claim] = await tx`
-    select id from claims where id = ${SEEDED_CLAIM_ID} for update
+    select id from claims where id = ${input.claimId} for update
   `;
 
   if (!claim) {
@@ -86,18 +86,18 @@ async function ensureSeedCaseEvent(tx, now) {
 
   const [last] = await tx`
     select seq, hash from case_events
-    where claim_id = ${SEEDED_CLAIM_ID}
+    where claim_id = ${input.claimId}
     order by seq desc
     limit 1
   `;
   const seq = (last?.seq ?? 0) + 1;
   const prevHash = last?.hash ?? null;
-  const payload = { state: "RECEIVED" };
+  const payload = input.payload;
   const createdAt = now.toISOString();
   const hash = caseEventHash({
-    claimId: SEEDED_CLAIM_ID,
+    claimId: input.claimId,
     seq,
-    id: SEEDED_EVENT_ID,
+    id: input.eventId,
     actor: "seed",
     type: "CLAIM_RECEIVED",
     payload,
@@ -109,7 +109,7 @@ async function ensureSeedCaseEvent(tx, now) {
     insert into case_events
       (id, claim_id, actor, type, payload, seq, prev_hash, hash, hash_version, created_at)
     values
-      (${SEEDED_EVENT_ID}, ${SEEDED_CLAIM_ID}, 'seed', 'CLAIM_RECEIVED',
+      (${input.eventId}, ${input.claimId}, 'seed', 'CLAIM_RECEIVED',
        ${tx.json(payload)}, ${seq}, ${prevHash}, ${hash},
        ${CASE_EVENT_HASH_VERSION}, ${createdAt})
   `;
@@ -119,14 +119,46 @@ async function ensureSeedCaseEvent(tx, now) {
     set audit_head_hash = ${hash},
         audit_event_count = (
           select count(*)::int from case_events
-          where claim_id = ${SEEDED_CLAIM_ID}
+          where claim_id = ${input.claimId}
         )
-    where id = ${SEEDED_CLAIM_ID}
+    where id = ${input.claimId}
   `;
 }
 
+const HANDOVER_SEEDS = [
+  {
+    claimId: "55555555-5555-4555-8555-555555555551",
+    eventId: "44444444-4444-4444-8444-444444444441",
+    state: "READY",
+    label: "INJURY",
+  },
+  {
+    claimId: "55555555-5555-4555-8555-555555555552",
+    eventId: "44444444-4444-4444-8444-444444444442",
+    state: "READY",
+    label: "EXCLUSION",
+  },
+  {
+    claimId: "55555555-5555-4555-8555-555555555553",
+    eventId: "44444444-4444-4444-8444-444444444443",
+    state: "TRIAGED",
+    label: "UNMATCHED_POLICY",
+  },
+  {
+    claimId: "55555555-5555-4555-8555-555555555554",
+    eventId: "44444444-4444-4444-8444-444444444445",
+    state: "READY",
+    label: "PROMPT_INJECTION",
+  },
+];
+
 const demoClaimSql = readFileSync(
   new URL("./demo-claim.sql", import.meta.url),
+  "utf8",
+);
+
+const demoHandoverSql = readFileSync(
+  new URL("./demo-handover.sql", import.meta.url),
   "utf8",
 );
 
@@ -178,13 +210,31 @@ try {
   });
 
   await sql.unsafe(demoClaimSql);
+  await sql.unsafe(demoHandoverSql);
 
   await sql.begin(async (tx) => {
-    await ensureSeedCaseEvent(tx, new Date());
+    const now = new Date();
+
+    await ensureSeedCaseEvent(tx, now, {
+      claimId: SEEDED_CLAIM_ID,
+      eventId: SEEDED_EVENT_ID,
+      payload: { state: "RECEIVED" },
+    });
+
+    for (const seed of HANDOVER_SEEDS) {
+      await ensureSeedCaseEvent(tx, now, {
+        claimId: seed.claimId,
+        eventId: seed.eventId,
+        payload: { state: seed.state, seededCase: seed.label },
+      });
+    }
   });
 
   console.log(`Seeded demo advisor ${email}`);
   console.log("Seeded demo claim 33333333-3333-4333-8333-333333333333");
+  console.log(
+    `Seeded ${HANDOVER_SEEDS.length} handover cases (injury, exclusion, unmatched policy, prompt injection)`,
+  );
 } finally {
   await sql.end();
 }

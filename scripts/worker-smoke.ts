@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 
 import type { WorkerConfig } from "../src/worker/config";
 
@@ -59,14 +59,19 @@ const { enqueueJob } = await import("../src/features/jobs");
 const {
   approveClientEmail,
   approveSubmission,
+  assignEscalation,
   createClaimFromPacket,
   getClaimAudit,
   getClaimDetail,
   getClaimFormFile,
+  getDeskOverview,
   listClaims,
+  listHandover,
+  listPendingApprovals,
   rejectClientEmail,
   rejectSubmission,
   requestSubmissionApproval,
+  resolveEscalation,
   saveClaimFormInputs,
   simulateClientReply,
   transitionClaim,
@@ -100,13 +105,17 @@ async function getJob(id: string) {
 }
 
 async function cleanup() {
-  await db.delete(jobs);
+  // Only this suite's claims. Seeded handover jobs must survive: the BDD
+  // suite runs after this one on the same database and drains them.
+  await db.delete(jobs).where(isNull(jobs.claimId));
 
   for (const claimId of createdClaimIds.splice(0)) {
+    await db.delete(jobs).where(eq(jobs.claimId, claimId));
     await db.delete(claims).where(eq(claims.id, claimId));
     await rm(path.join(uploadRoot, claimId), { recursive: true, force: true });
   }
 
+  await db.delete(jobs).where(eq(jobs.claimId, TEST_CLAIM_ID));
   await db.delete(caseEvents).where(eq(caseEvents.claimId, TEST_CLAIM_ID));
   await db.delete(claims).where(eq(claims.id, TEST_CLAIM_ID));
 }
@@ -1761,6 +1770,123 @@ async function clientEmailRejectFlow() {
     ),
     "missing DOCS_PENDING -> NEEDS_HUMAN event",
   );
+
+  const [escalation] = await db
+    .select()
+    .from(escalations)
+    .where(eq(escalations.claimId, claimId));
+
+  assert(
+    escalation?.reason === "CLIENT_EMAIL_REJECTED",
+    `unexpected escalation reason: ${escalation?.reason}`,
+  );
+  assert(escalation?.status === "OPEN", "the escalation is not open");
+
+  const handoverBefore = await runEffect(listHandover(actor));
+  assert(
+    handoverBefore.open.some((item) => item.claimId === claimId),
+    "the rejected email is missing from the handover queue",
+  );
+
+  const assigned = await runEffect(
+    assignEscalation({
+      claimId,
+      escalationId: escalation.id,
+      assignee: actor,
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(assigned.status === "ASSIGNED", "the escalation was not assigned");
+
+  const resumed = await runEffect(
+    resolveEscalation({
+      claimId,
+      escalationId: escalation.id,
+      action: "REDRAFT_EMAIL",
+      note: "The client called the desk. Draft a shorter email.",
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(
+    resumed.status === "RESOLVED" && resumed.state === "DOCS_PENDING",
+    `expected RESOLVED to DOCS_PENDING, got ${resumed.status}`,
+  );
+
+  const duplicate = await runEffect(
+    resolveEscalation({
+      claimId,
+      escalationId: escalation.id,
+      action: "REDRAFT_EMAIL",
+      note: "A second click must not resume twice.",
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(
+    duplicate.status === "ALREADY_RESOLVED",
+    `expected ALREADY_RESOLVED, got ${duplicate.status}`,
+  );
+
+  const [escalationAfter] = await db
+    .select()
+    .from(escalations)
+    .where(eq(escalations.id, escalation.id));
+
+  assert(
+    escalationAfter?.status === "RESOLVED" &&
+      escalationAfter.resolution === "REDRAFT_EMAIL",
+    "the escalation resolution was not stored",
+  );
+  assert(escalationAfter?.resolvedBy === actor, "the resolver was not stored");
+
+  await drainWorker("smoke-email-redraft");
+
+  const redraftApprovals = await db
+    .select()
+    .from(approvals)
+    .where(eq(approvals.claimId, claimId));
+
+  assert(
+    redraftApprovals.length === 2,
+    `expected two email approvals, got ${redraftApprovals.length}`,
+  );
+
+  const pending = redraftApprovals.filter((row) => row.status === "PENDING");
+
+  assert(
+    pending.length === 1,
+    "the redraft did not create one pending approval",
+  );
+
+  const keys = new Set(redraftApprovals.map((row) => row.idempotencyKey));
+  assert(
+    keys.has(`approval:EMAIL_SEND:${claimId}:1`),
+    "the redraft did not use the numbered approval key",
+  );
+
+  const queue = await runEffect(listPendingApprovals());
+  assert(
+    queue.pending.filter((item) => item.claimId === claimId).length === 1,
+    "the redraft is missing from the approvals queue",
+  );
+
+  const resumedEvents = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+  assert(
+    resumedEvents.some((event) => event.type === "ESCALATION_RESOLVED"),
+    "missing ESCALATION_RESOLVED event",
+  );
+  assert(
+    resumedEvents.some((event) => event.type === "ESCALATION_ASSIGNED"),
+    "missing ESCALATION_ASSIGNED event",
+  );
 }
 
 const SEEDED_CLIENT_ID = "11111111-1111-4111-8111-111111111111";
@@ -2071,6 +2197,246 @@ const CLAIM_FORM_TEMPLATE = path.resolve(
 );
 
 let submissionSmokeClaimId: string | null = null;
+
+const SEEDED_HANDOVER_CASES = [
+  {
+    claimId: "55555555-5555-4555-8555-555555555551",
+    reason: "INJURY",
+  },
+  {
+    claimId: "55555555-5555-4555-8555-555555555552",
+    reason: "COVERAGE_EXCLUSION",
+  },
+  {
+    claimId: "55555555-5555-4555-8555-555555555553",
+    reason: "UNMATCHED_POLICY",
+  },
+  {
+    claimId: "55555555-5555-4555-8555-555555555554",
+    reason: "PROMPT_INJECTION",
+  },
+] as const;
+
+async function handoverQueueListsSeededCases() {
+  await drainWorker("smoke-handover-seed");
+
+  const queue = await runEffect(listHandover("smoke-advisor@perito.pt"));
+
+  for (const seeded of SEEDED_HANDOVER_CASES) {
+    const item = queue.open.find((entry) => entry.claimId === seeded.claimId);
+
+    assert(
+      item !== undefined,
+      `seeded case ${seeded.claimId} is missing from the handover queue`,
+    );
+    assert(
+      item.reason === seeded.reason,
+      `expected ${seeded.reason}, got ${item.reason}`,
+    );
+    assert(
+      item.recommendedAction.length > 10,
+      "the seeded case has no recommended action",
+    );
+    assert(item.evidence.length > 0, "the seeded case has no evidence links");
+  }
+
+  const overview = await runEffect(getDeskOverview());
+
+  assert(
+    overview.openEscalations >= SEEDED_HANDOVER_CASES.length,
+    `expected at least ${SEEDED_HANDOVER_CASES.length} open escalations, got ${overview.openEscalations}`,
+  );
+}
+
+async function assignPolicyResumesUnmatchedClaim() {
+  const claimId = await createReadyCoverageClaim({
+    description: "Colisão num parque de estacionamento.",
+    injury: "false",
+    includeClauses: false,
+  });
+  const actor = "smoke-advisor@perito.pt";
+
+  await db
+    .update(claims)
+    .set({ policyId: null, clientId: null })
+    .where(eq(claims.id, claimId));
+  await runEffect(
+    transitionClaim(claimId, "NEEDS_HUMAN", "worker", new Date()),
+  );
+
+  const escalationId = randomUUID();
+  const now = new Date();
+
+  await db.insert(escalations).values({
+    id: escalationId,
+    claimId,
+    reason: "UNMATCHED_POLICY",
+    detail: "The policy number is not in the policy book.",
+    status: "OPEN",
+    assignedTo: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const result = await runEffect(
+    resolveEscalation({
+      claimId,
+      escalationId,
+      action: "ASSIGN_POLICY",
+      policyId: SEEDED_POLICY_ID,
+      note: "The client confirmed the policy over the phone.",
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(
+    result.status === "RESOLVED" && result.state === "MATCHED",
+    `expected RESOLVED to MATCHED, got ${result.status}`,
+  );
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+
+  assert(
+    claimRow?.policyId === SEEDED_POLICY_ID,
+    "the assigned policy was not stored",
+  );
+  assert(
+    claimRow?.policyMatchMethod === "ADVISOR",
+    `expected ADVISOR, got ${claimRow?.policyMatchMethod}`,
+  );
+
+  const followUp = await db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.claimId, claimId), eq(jobs.status, "PENDING")));
+  const keys = followUp.map((job) => job.idempotencyKey);
+
+  assert(
+    keys.includes(`extract-policy-clauses:${claimId}:resume:${escalationId}`),
+    "missing the resumed clause job",
+  );
+  assert(
+    keys.includes(`check-documents:${claimId}:resume:${escalationId}`),
+    "missing the resumed checklist job",
+  );
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(
+    events.some((event) => event.type === "ESCALATION_RESOLVED"),
+    "missing ESCALATION_RESOLVED event",
+  );
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLAIM_STATE_CHANGED" &&
+        event.payload.from === "NEEDS_HUMAN" &&
+        event.payload.to === "MATCHED",
+    ),
+    "missing NEEDS_HUMAN -> MATCHED event",
+  );
+
+  const detail = await runEffect(getClaimDetail(claimId));
+  assert(
+    detail?.policyMatch.matchedBy === "ADVISOR",
+    "the policy card lost the advisor match",
+  );
+}
+
+async function coverageOverrideResumesAndFillsTheForm() {
+  const claimId = await createReadyCoverageClaim({
+    description: "Colisão com condutor sem carta de condução válida.",
+    injury: "false",
+    includeClauses: true,
+  });
+  const actor = "smoke-advisor@perito.pt";
+  const escalationId = randomUUID();
+  const now = new Date();
+
+  await runEffect(transitionClaim(claimId, "NEEDS_HUMAN", "worker", now));
+
+  await db.insert(escalations).values({
+    id: escalationId,
+    claimId,
+    reason: "COVERAGE_EXCLUSION",
+    detail: "The claim matches exclusion clause 6.1.",
+    status: "OPEN",
+    assignedTo: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const result = await runEffect(
+    resolveEscalation({
+      claimId,
+      escalationId,
+      action: "OVERRIDE_COVERAGE",
+      note: "The exclusion clause does not apply. The driver held a licence.",
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(
+    result.status === "RESOLVED" && result.state === "COVERAGE_CHECKED",
+    `expected RESOLVED to COVERAGE_CHECKED, got ${result.status}`,
+  );
+
+  await drainWorker("smoke-handover-override");
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+
+  assert(
+    claimRow?.state === "COVERAGE_CHECKED" || claimRow?.state === "FORM_FILLED",
+    `expected the form step to run, got ${claimRow?.state}`,
+  );
+
+  const assessments = await db
+    .select()
+    .from(coverageAssessments)
+    .where(eq(coverageAssessments.claimId, claimId));
+
+  assert(assessments.length === 0, "the override wrote a coverage assessment");
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(
+    events.some((event) => event.type === "COVERAGE_OVERRIDDEN"),
+    "missing COVERAGE_OVERRIDDEN event",
+  );
+  assert(
+    events.some((event) => event.type === "CLAIM_FORM_FILLED"),
+    "the form step did not run after the override",
+  );
+
+  const detail = await runEffect(getClaimDetail(claimId));
+
+  assert(
+    detail?.coverage.status === "OVERRIDDEN",
+    `expected OVERRIDDEN, got ${detail?.coverage.status}`,
+  );
+  assert(
+    detail?.form.document !== null,
+    "the override did not produce a claim form",
+  );
+  assert(
+    detail?.escalation?.status === "RESOLVED",
+    "the resolved escalation is not visible on the claim",
+  );
+}
 
 async function createFormFilledClaimForSmoke(
   emailSubject: string,
@@ -2552,6 +2918,108 @@ async function submissionRejectsNonRetryable() {
     ),
     "missing INSURER_REJECTED failure event",
   );
+
+  const [failureEscalation] = await db
+    .select()
+    .from(escalations)
+    .where(eq(escalations.claimId, claimId));
+
+  assert(
+    failureEscalation?.reason === "SUBMISSION_FAILED",
+    `unexpected escalation: ${failureEscalation?.reason}`,
+  );
+
+  const actor = "smoke-advisor@perito.pt";
+  const resolved = await runEffect(
+    resolveEscalation({
+      claimId,
+      escalationId: failureEscalation.id,
+      action: "REVISE_SUBMISSION",
+      note: "The policy number was missing. It is now on the claim.",
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(
+    resolved.status === "RESOLVED" && resolved.state === "FORM_FILLED",
+    `expected RESOLVED to FORM_FILLED, got ${resolved.status}`,
+  );
+
+  await db
+    .update(claims)
+    .set({ policyId: SEEDED_POLICY_ID })
+    .where(eq(claims.id, claimId));
+
+  const requestedAgain = await runEffect(
+    requestSubmissionApproval({ claimId, actor, now: new Date() }),
+  );
+
+  assert(
+    requestedAgain.status === "REQUESTED",
+    `expected REQUESTED, got ${requestedAgain.status}`,
+  );
+
+  const approvalRows = await db
+    .select()
+    .from(approvals)
+    .where(
+      and(eq(approvals.claimId, claimId), eq(approvals.type, "CLAIM_SUBMIT")),
+    );
+  const pendingApproval = approvalRows.find(
+    (approval) => approval.status === "PENDING",
+  );
+
+  assert(approvalRows.length === 2, "the resubmission did not add an approval");
+  assert(
+    pendingApproval?.idempotencyKey === `approval:CLAIM_SUBMIT:${claimId}:1`,
+    `unexpected approval key: ${pendingApproval?.idempotencyKey}`,
+  );
+
+  const approvedAgain = await runEffect(
+    approveSubmission({
+      claimId,
+      approvalId: pendingApproval.id,
+      simulateOutage: false,
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(
+    approvedAgain.status === "APPROVED",
+    `expected APPROVED, got ${approvedAgain.status}`,
+  );
+  assert(
+    approvedAgain.submissionId === row.id,
+    "the resubmission created a second submission row",
+  );
+
+  await drainWorker("smoke-submission-resubmit");
+
+  const [resubmitted] = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.claimId, claimId));
+
+  assert(
+    resubmitted?.id === row.id,
+    "the resubmission replaced the submission row",
+  );
+  assert(
+    resubmitted?.status === "SUBMITTED",
+    `expected SUBMITTED, got ${resubmitted?.status}`,
+  );
+  assert(
+    resubmitted?.idempotencyKey ===
+      `insurer-submit:${claimId}:${pendingApproval.id}`,
+    `unexpected resubmission key: ${resubmitted?.idempotencyKey}`,
+  );
+  assert(
+    typeof resubmitted?.reference === "string" &&
+      resubmitted.reference.length > 0,
+    "the resubmission has no receipt",
+  );
 }
 
 async function submissionMissingFormFailsTerminal() {
@@ -2741,6 +3209,18 @@ const cases: readonly [string, () => Promise<void>][] = [
     coverageEscalatesWhenClausesAreMissing,
   ],
   [
+    "handover queue lists the seeded adversarial cases",
+    handoverQueueListsSeededCases,
+  ],
+  [
+    "assigning a policy resumes an unmatched claim",
+    assignPolicyResumesUnmatchedClaim,
+  ],
+  [
+    "a coverage override resumes the claim and fills the form",
+    coverageOverrideResumesAndFillsTheForm,
+  ],
+  [
     "submission approval gates the row and the job",
     submissionApprovalGatesTheRow,
   ],
@@ -2750,7 +3230,7 @@ const cases: readonly [string, () => Promise<void>][] = [
   ],
   ["submission duplicate job is a no-op", submissionDuplicateJobIsNoOp],
   [
-    "submission non-retryable 400 dead-letters with a reason",
+    "submission non-retryable 400 dead-letters, then a revised submission reuses the row",
     submissionRejectsNonRetryable,
   ],
   [
@@ -2769,6 +3249,11 @@ async function main() {
   await cleanup();
 
   try {
+    // Drain the seeded handover jobs first so the single-run cases below see a
+    // queue that only contains their own work. The seeded claims stay escalated
+    // for the BDD suite that runs after this one.
+    await drainWorker("smoke-seed-drain");
+
     for (const [name, run] of cases) {
       await run();
       passed += 1;

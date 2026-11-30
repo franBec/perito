@@ -3,7 +3,7 @@ import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { hashPassword } from "better-auth/crypto";
 
 import { client, db } from "../src/db";
@@ -13,8 +13,40 @@ import { appendCaseEvents } from "../src/features/claims/adapters/persistence/ca
 const SEEDED_CLAIM_ID = "33333333-3333-4333-8333-333333333333";
 const SEEDED_EVENT_ID = "44444444-4444-4444-8444-444444444444";
 
+const HANDOVER_SEEDS = [
+  {
+    claimId: "55555555-5555-4555-8555-555555555551",
+    eventId: "44444444-4444-4444-8444-444444444441",
+    state: "READY",
+    label: "INJURY",
+  },
+  {
+    claimId: "55555555-5555-4555-8555-555555555552",
+    eventId: "44444444-4444-4444-8444-444444444442",
+    state: "READY",
+    label: "EXCLUSION",
+  },
+  {
+    claimId: "55555555-5555-4555-8555-555555555553",
+    eventId: "44444444-4444-4444-8444-444444444443",
+    state: "TRIAGED",
+    label: "UNMATCHED_POLICY",
+  },
+  {
+    claimId: "55555555-5555-4555-8555-555555555554",
+    eventId: "44444444-4444-4444-8444-444444444445",
+    state: "READY",
+    label: "PROMPT_INJECTION",
+  },
+] as const;
+
 const demoClaimSql = readFileSync(
   new URL("./demo-claim.sql", import.meta.url),
+  "utf8",
+);
+
+const demoHandoverSql = readFileSync(
+  new URL("./demo-handover.sql", import.meta.url),
   "utf8",
 );
 
@@ -85,6 +117,7 @@ async function main() {
 
   await seedAdvisor(email, password);
   await client.unsafe(demoClaimSql);
+  await client.unsafe(demoHandoverSql);
 
   const [existingEvent] = await db
     .select({ id: caseEvents.id })
@@ -109,7 +142,43 @@ async function main() {
     });
   }
 
+  const seededEventIds = await db
+    .select({ id: caseEvents.id })
+    .from(caseEvents)
+    .where(
+      inArray(
+        caseEvents.id,
+        HANDOVER_SEEDS.map((seed) => seed.eventId),
+      ),
+    );
+  const existingEventIds = new Set(seededEventIds.map((row) => row.id));
+  const missingSeeds = HANDOVER_SEEDS.filter(
+    (seed) => !existingEventIds.has(seed.eventId),
+  );
+
+  if (missingSeeds.length > 0) {
+    const now = new Date();
+
+    await db.transaction(async (tx) => {
+      for (const seed of missingSeeds) {
+        await appendCaseEvents(tx, [
+          {
+            id: seed.eventId,
+            claimId: seed.claimId,
+            actor: "seed",
+            type: "CLAIM_RECEIVED",
+            payload: { state: seed.state, seededCase: seed.label },
+            createdAt: now,
+          },
+        ]);
+      }
+    });
+  }
+
   console.log("Seeded demo claim 33333333-3333-4333-8333-333333333333");
+  console.log(
+    `Seeded ${HANDOVER_SEEDS.length} handover cases (injury, exclusion, unmatched policy, prompt injection)`,
+  );
 }
 
 main()
