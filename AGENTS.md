@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, and the deterministic client email with human approval and a mock outbox work. The reply resume clears the missing document. Coverage is next. The worker is local-only until Slice 16 adds the Compose service.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. Form fill is next. The worker is local-only until Slice 16 adds the Compose service.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -241,6 +241,25 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - The email card lives between the checklist and the facts table. It is a route-local client island; the server page passes the `ClaimEmailView` DTO. `/approvals` stays a placeholder until Slice 14.
 - The seeded claim has no documents and never shows an email; BDD uses the demo-packet claim. Production claims stay at `RECEIVED` until Slice 16 adds the worker service.
 
+## Coverage pre-check notes
+
+- Coverage is a pre-check for advisor review, never final advice. The card always says "Pre-check for advisor review. Perito does not give final advice; the advisor decides."
+- `assess_coverage` is not a tool loop. The roadmap's `get_policy_clauses` and `get_client_history` are deterministic inputs: stored `policy_clauses` and prior claims for the same client. One bounded `generateObject` follows. There is no `tool_calls` table.
+- Job `assess-coverage`, payload `{ claimId }`, `maxAttempts` 3. Two triggers: `check-documents` enqueues `assess-coverage:{claimId}` inside `saveChecklist` when the target is `READY`; `extract-policy-clauses` enqueues `assess-coverage:{claimId}:clauses` on success, terminal failure and skip. The dual trigger prevents a race between the parallel checklist and clause jobs.
+- The step runs only when the claim is `READY`. Pending clauses skip (`NO_CLAUSES`); failed or skipped clauses escalate with `COVERAGE_NO_CLAUSES`. `COVERAGE_CHECKED` or later skips as `ALREADY_PAST_COVERAGE`.
+- Pre-model rules, in order: unsupported claim type, explicit injury (`extractions.injury = "true"`), unmatched policy, prompt-injection signal, clause readiness. Post-model rules: exclusion match, not covered, needs review, confidence below 70.
+- Injury `null` and `"false"` do not escalate. An exclusion clause existing in the policy does not escalate; only the validated `matchedExclusions` or a `NOT_COVERED` verdict does.
+- Prompt injection is a deterministic scan over the coverage inputs. It is a signal, not a full detector. The detail names the location and never echoes the injected text.
+- Only `COVERED` at confidence 70 or higher moves `READY -> COVERAGE_CHECKED`. Every other outcome moves `READY -> NEEDS_HUMAN`. `NEEDS_HUMAN` has no resume edge until Slice 14.
+- A model failure writes a failed run, `NEEDS_HUMAN`, escalation `COVERAGE_MODEL_FAILED` and `COVERAGE_FAILED`, then fails the job terminal. A business escalation writes an `ESCALATED` run, an `OPEN` escalation and `COVERAGE_ESCALATED`, then completes the job.
+- `coverage/v1` is the prompt version. Schema name is `coverage_assessment`. The model cites stored clause refs; it never returns page numbers or quotes. Validation maps refs back to stored clauses.
+- `coverage_assessments` is one current row per claim, replaced on re-run. `coverage_assessment_clauses` has one row per cited clause with role `CITED`, `EXCLUSION`, `FRANCHISE` or `DEADLINE`, and a composite FK to `policy_clauses(claim_id, clause_ref)`.
+- `escalations` is append-only with one `OPEN` row per claim. Slice 9 writes coverage escalations only. Do not backfill unmatched-policy or facts escalations; their events and cards already exist.
+- The coverage card sits after the client email card and before the facts table. It shows the verdict, summary, franquia from the policy record, deadline, cited clauses and confidence. The escalation card shows the reason, detail and "No email or submission was sent."
+- `agent_runs.kind` is `CLAIM_FACTS`, `POLICY_CLAUSES` or `COVERAGE`. `toAgentRunKind` must map `COVERAGE`; otherwise the coverage run renders as claim facts and can displace the real facts run.
+- The clean demo path is the BDD coverage flow: load packet, approve email, simulate reply, then `COVERAGE_CHECKED` with a 4.2 citation. Injury, exclusion and no-clause cases are worker-smoke direct `READY` claims. The demo packet stays four files and `MAX_PACKET_FILES` stays 4.
+- `FixtureLlm` supports `coverage_assessment`. It returns `COVERED` with the franchise/deadline/coverage clauses, or `NOT_COVERED` with clause 6.1 when the claim description mentions driving without a licence. It also detects an explicit `Lesão: Sim` line for facts.
+
 ## Effect notes
 
 - Effect 4 uses `Context.Service`, not `Context.Tag`.
@@ -284,9 +303,9 @@ A second seeded case escalates on injury.
 
 ## Data model
 
-Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `agent_runs`, `agent_steps`, `llm_calls`.
+Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `agent_runs`, `agent_steps`, `llm_calls`.
 
-Planned domain tables: `tool_calls`, `submissions`, `escalations`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
+Planned domain tables: `tool_calls`, `submissions`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
 
 Keep auth tables separate from domain tables. Link domain data to `user.id` from Better Auth when needed.
 
@@ -400,6 +419,16 @@ Full process: `docs/pr-workflow.md`.
 - The client email approval is one per claim. A reject stops at `NEEDS_HUMAN`; do not add a second draft without the Slice 14 supersede rule.
 - `declaracao-amigavel.pdf` is generated by `pnpm demo:packet` but is not in `FileDemoPacketSource.DEMO_FILES`. `pnpm demo:packet` rewrites the existing PDFs, so restore unrelated asset diffs after regenerating.
 - The reply document does not need text extraction to satisfy the checklist. Do not add a wait or a readiness gate there.
+- Coverage has two triggers. Keep `assess-coverage:{claimId}` from the checklist and `assess-coverage:{claimId}:clauses` from the clause step. A single trigger can miss the claim when the parallel job finishes first.
+- Clause failure and clause skip must also enqueue the coverage job. Otherwise a clause failure can leave a `READY` claim without coverage or an escalation.
+- The clean policy prints exclusion clause 6.1. Never escalate because an exclusion clause exists. Escalate only on validated `matchedExclusions` or a `NOT_COVERED` verdict.
+- Injury escalation reads `extractions.injury` exactly. `null` and `"false"` must not stop the clean demo.
+- `coverage_assessments` has a composite FK to `policy_clauses(claim_id, clause_ref)`. Keep the `coverage_assessments(id, claim_id)` unique index before the composite FK in migration 0009.
+- The `escalations_open_claim_uq` partial index predicate must be unqualified `status = 'OPEN'`.
+- `coverage_assessment_clauses` stores one role per clause: exclusion, franchise, deadline, then cited. Do not insert duplicate role rows for the same clause.
+- The coverage card status is not just the model verdict. A failed run is `FAILED`, an open escalation is `ESCALATED`, then the verdict. A low-confidence `COVERED` assessment must not show a clean "Covered" badge.
+- `client-email.feature` now ends at `Coverage checked`, not `Ready`. The worker-smoke clean and reply cases also end at `COVERAGE_CHECKED`. Do not assert the transient `READY` after the reply.
+- Slice 9 injury and exclusion cases are worker-smoke direct `READY` claims. Do not add a fifth demo file or a demo-case selector; that is Slice 14/15 work.
 
 - `pnpm-workspace.yaml` allows the `esbuild` build script. Without it, `tsx`, `vitest` and `drizzle-kit` fail.
 - `scripts/seed.ts` must call `client.end()` or the process hangs.

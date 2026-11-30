@@ -40,8 +40,13 @@ const {
   caseEvents,
   checklistItems,
   claims,
+  coverageAssessmentClauses,
+  coverageAssessments,
   documents,
+  escalations,
+  extractions,
   jobs,
+  llmCalls,
   outbox,
   policyClauses,
 } = await import("../src/db/schema");
@@ -641,7 +646,7 @@ async function demoPacketMatchesAndCitesClauses() {
   );
 }
 
-async function completePacketMovesChecklistToReady() {
+async function completePacketMovesChecklistToCoverageChecked() {
   const directory = path.resolve("assets", "demo-packet");
   const [policyBytes, photoBytes, invoiceBytes] = await Promise.all([
     readFile(path.join(directory, "policy.pdf")),
@@ -701,9 +706,47 @@ async function completePacketMovesChecklistToReady() {
 
   assert(claimRow !== undefined, "complete claim row is missing");
   assert(
-    claimRow.state === "READY",
-    `expected READY, got ${claimRow.state}`,
+    claimRow.state === "COVERAGE_CHECKED",
+    `expected COVERAGE_CHECKED, got ${claimRow.state}`,
   );
+
+  const [assessment] = await db
+    .select()
+    .from(coverageAssessments)
+    .where(eq(coverageAssessments.claimId, created.id));
+
+  assert(assessment !== undefined, "coverage assessment is missing");
+  assert(assessment.verdict === "COVERED", `unexpected verdict: ${assessment.verdict}`);
+  assert(assessment.confidence >= 70, `unexpected confidence: ${assessment.confidence}`);
+  assert(
+    assessment.notificationDeadline !== null,
+    "coverage assessment has no notification deadline",
+  );
+
+  const assessmentClauses = await db
+    .select()
+    .from(coverageAssessmentClauses)
+    .where(eq(coverageAssessmentClauses.assessmentId, assessment.id));
+
+  assert(
+    assessmentClauses.some(
+      (row) => row.clauseRef === "4.2" && row.role === "FRANCHISE",
+    ),
+    "coverage assessment is missing the franchise clause",
+  );
+  assert(
+    assessmentClauses.some(
+      (row) => row.clauseRef === "5.1" && row.role === "DEADLINE",
+    ),
+    "coverage assessment is missing the deadline clause",
+  );
+
+  const openEscalations = await db
+    .select()
+    .from(escalations)
+    .where(eq(escalations.claimId, created.id));
+
+  assert(openEscalations.length === 0, "the clean coverage case escalated");
 
   const checklist = await db
     .select()
@@ -741,6 +784,62 @@ async function completePacketMovesChecklistToReady() {
         event.payload.to === "READY",
     ),
     "missing DOCS_CHECKED -> READY event",
+  );
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLAIM_STATE_CHANGED" &&
+        event.payload.from === "READY" &&
+        event.payload.to === "COVERAGE_CHECKED",
+    ),
+    "missing READY -> COVERAGE_CHECKED event",
+  );
+  assert(
+    events.some((event) => event.type === "COVERAGE_ASSESSED"),
+    "missing COVERAGE_ASSESSED event",
+  );
+
+  const coverageRuns = await db
+    .select()
+    .from(agentRuns)
+    .where(eq(agentRuns.claimId, created.id));
+
+  assert(
+    coverageRuns.filter((run) => run.kind === "COVERAGE").length === 1,
+    "expected exactly one coverage run",
+  );
+
+  const repeat = await runEffect(
+    enqueueJob({
+      step: "assess-coverage",
+      payload: { claimId: created.id },
+      idempotencyKey: `smoke-coverage-repeat-${randomUUID()}`,
+      now: new Date(),
+    }),
+  );
+
+  await drainWorker("smoke-coverage-repeat");
+
+  const [repeatRow] = await db
+    .select()
+    .from(jobs)
+    .where(eq(jobs.id, repeat.id));
+
+  assert(repeatRow?.status === "COMPLETED", `expected COMPLETED, got ${repeatRow?.status}`);
+
+  const repeatAssessments = await db
+    .select()
+    .from(coverageAssessments)
+    .where(eq(coverageAssessments.claimId, created.id));
+  const repeatRuns = await db
+    .select()
+    .from(agentRuns)
+    .where(eq(agentRuns.claimId, created.id));
+
+  assert(repeatAssessments.length === 1, "a repeated coverage job added an assessment");
+  assert(
+    repeatRuns.filter((run) => run.kind === "COVERAGE").length === 1,
+    "a repeated coverage job added a coverage run",
   );
 }
 
@@ -934,8 +1033,19 @@ async function clientEmailApprovalAndReplyFlow() {
     .where(eq(claims.id, claimId));
 
   assert(
-    claimAfterReply?.state === "READY",
-    `expected READY after the reply, got ${claimAfterReply?.state}`,
+    claimAfterReply?.state === "COVERAGE_CHECKED",
+    `expected COVERAGE_CHECKED after the reply, got ${claimAfterReply?.state}`,
+  );
+
+  const [replyCoverage] = await db
+    .select()
+    .from(coverageAssessments)
+    .where(eq(coverageAssessments.claimId, claimId));
+
+  assert(replyCoverage !== undefined, "coverage assessment is missing after the reply");
+  assert(
+    replyCoverage.verdict === "COVERED",
+    `unexpected coverage verdict: ${replyCoverage.verdict}`,
   );
 
   const replyDocuments = await db
@@ -1084,6 +1194,285 @@ async function clientEmailRejectFlow() {
   );
 }
 
+const SEEDED_CLIENT_ID = "11111111-1111-4111-8111-111111111111";
+const SEEDED_POLICY_ID = "22222222-2222-4222-8222-222222222222";
+
+async function createReadyCoverageClaim(input: {
+  description: string;
+  injury: string | null;
+  includeClauses: boolean;
+  skipClauses?: boolean;
+}): Promise<string> {
+  const claimId = randomUUID();
+  const documentId = randomUUID();
+  const now = new Date();
+
+  await db.insert(claims).values({
+    id: claimId,
+    clientId: SEEDED_CLIENT_ID,
+    policyId: SEEDED_POLICY_ID,
+    state: "READY",
+    claimType: "AUTO_COLLISION",
+    summary: "Coverage smoke claim",
+    version: 1,
+  });
+
+  await db.insert(documents).values({
+    id: documentId,
+    claimId,
+    kind: "POLICY",
+    filename: "policy.pdf",
+    mime: "application/pdf",
+    sizeBytes: 1,
+    storageKey: `${claimId}/${documentId}.pdf`,
+    pageCount: 1,
+    extractionStatus: "READY",
+    createdAt: now,
+  });
+
+  if (input.includeClauses) {
+    await db.insert(policyClauses).values([
+      {
+        id: randomUUID(),
+        claimId,
+        policyId: SEEDED_POLICY_ID,
+        documentId,
+        clauseRef: "4.2",
+        title: "Franchise",
+        coverageTopic: "FRANCHISE",
+        pageNumber: 1,
+        quote: "A franquia de 300 EUR aplica-se a cada sinistro de colisão.",
+        confidence: 92,
+        createdAt: now,
+      },
+      {
+        id: randomUUID(),
+        claimId,
+        policyId: SEEDED_POLICY_ID,
+        documentId,
+        clauseRef: "5.1",
+        title: "Notification deadline",
+        coverageTopic: "NOTIFICATION_DEADLINE",
+        pageNumber: 1,
+        quote: "A segurada deve comunicar o sinistro no prazo de oito dias.",
+        confidence: 92,
+        createdAt: now,
+      },
+      {
+        id: randomUUID(),
+        claimId,
+        policyId: SEEDED_POLICY_ID,
+        documentId,
+        clauseRef: "6.1",
+        title: "Exclusion",
+        coverageTopic: "EXCLUSION",
+        pageNumber: 2,
+        quote:
+          "Excluem-se os danos causados por condutor sem carta de condução válida.",
+        confidence: 92,
+        createdAt: now,
+      },
+      {
+        id: randomUUID(),
+        claimId,
+        policyId: SEEDED_POLICY_ID,
+        documentId,
+        clauseRef: "8.1",
+        title: "Coverage",
+        coverageTopic: "COVERAGE",
+        pageNumber: 2,
+        quote:
+          "Cobertura territorial: o contrato cobre danos próprios em Portugal continental.",
+        confidence: 92,
+        createdAt: now,
+      },
+    ]);
+  }
+
+  const facts: Array<{ field: string; value: string | null }> = [
+    { field: "description", value: input.description },
+  ];
+
+  if (input.injury !== null) {
+    facts.push({ field: "injury", value: input.injury });
+  }
+
+  await db.insert(extractions).values(
+    facts.map((fact) => ({
+      id: randomUUID(),
+      claimId,
+      documentId: null,
+      pageNumber: null,
+      field: fact.field,
+      value: fact.value,
+      confidence: 95,
+      quote: null,
+      createdAt: now,
+    })),
+  );
+
+  if (input.skipClauses === true) {
+    await db.insert(caseEvents).values({
+      id: randomUUID(),
+      claimId,
+      actor: "worker",
+      type: "POLICY_CLAUSES_SKIPPED",
+      payload: { reason: "NO_POLICY_TEXT" },
+      createdAt: now,
+    });
+  }
+
+  createdClaimIds.push(claimId);
+
+  return claimId;
+}
+
+async function enqueueCoverage(claimId: string): Promise<void> {
+  await runEffect(
+    enqueueJob({
+      step: "assess-coverage",
+      payload: { claimId },
+      idempotencyKey: `assess-coverage:${claimId}:smoke:${randomUUID()}`,
+      now: new Date(),
+    }),
+  );
+
+  await drainWorker("smoke-coverage");
+}
+
+async function coverageEscalatesOnInjury() {
+  const claimId = await createReadyCoverageClaim({
+    description: "Colisão traseira com danos na frente do veículo.",
+    injury: "true",
+    includeClauses: true,
+  });
+
+  await enqueueCoverage(claimId);
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+  const [escalation] = await db
+    .select()
+    .from(escalations)
+    .where(eq(escalations.claimId, claimId));
+  const [assessment] = await db
+    .select()
+    .from(coverageAssessments)
+    .where(eq(coverageAssessments.claimId, claimId));
+  const [run] = await db
+    .select()
+    .from(agentRuns)
+    .where(eq(agentRuns.claimId, claimId));
+
+  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(escalation?.reason === "INJURY", `unexpected reason: ${escalation?.reason}`);
+  assert(assessment === undefined, "the injury case wrote a coverage assessment");
+  assert(run?.kind === "COVERAGE", `unexpected run kind: ${run?.kind}`);
+  assert(run?.status === "ESCALATED", `unexpected run status: ${run?.status}`);
+
+  const calls = await db
+    .select()
+    .from(llmCalls)
+    .where(eq(llmCalls.runId, run.id));
+
+  assert(calls.length === 0, "the injury case called the model");
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(
+    events.some((event) => event.type === "COVERAGE_ESCALATED"),
+    "missing COVERAGE_ESCALATED event",
+  );
+}
+
+async function coverageEscalatesOnExclusion() {
+  const claimId = await createReadyCoverageClaim({
+    description: "Colisão com condutor sem carta de condução.",
+    injury: "false",
+    includeClauses: true,
+  });
+
+  await enqueueCoverage(claimId);
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+  const [escalation] = await db
+    .select()
+    .from(escalations)
+    .where(eq(escalations.claimId, claimId));
+  const [assessment] = await db
+    .select()
+    .from(coverageAssessments)
+    .where(eq(coverageAssessments.claimId, claimId));
+
+  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(
+    escalation?.reason === "COVERAGE_EXCLUSION",
+    `unexpected reason: ${escalation?.reason}`,
+  );
+  assert(assessment?.verdict === "NOT_COVERED", `unexpected verdict: ${assessment?.verdict}`);
+
+  const rows = await db
+    .select()
+    .from(coverageAssessmentClauses)
+    .where(eq(coverageAssessmentClauses.assessmentId, assessment.id));
+
+  assert(
+    rows.some((row) => row.clauseRef === "6.1" && row.role === "EXCLUSION"),
+    "the exclusion clause was not stored",
+  );
+
+  const [run] = await db
+    .select()
+    .from(agentRuns)
+    .where(eq(agentRuns.claimId, claimId));
+  const calls = await db
+    .select()
+    .from(llmCalls)
+    .where(eq(llmCalls.runId, run.id));
+
+  assert(run?.status === "ESCALATED", `unexpected run status: ${run?.status}`);
+  assert(calls.length >= 1, "the exclusion case did not call the model");
+}
+
+async function coverageEscalatesWhenClausesAreMissing() {
+  const claimId = await createReadyCoverageClaim({
+    description: "Colisão traseira sem danos pessoais.",
+    injury: "false",
+    includeClauses: false,
+    skipClauses: true,
+  });
+
+  await enqueueCoverage(claimId);
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+  const [escalation] = await db
+    .select()
+    .from(escalations)
+    .where(eq(escalations.claimId, claimId));
+  const [assessment] = await db
+    .select()
+    .from(coverageAssessments)
+    .where(eq(coverageAssessments.claimId, claimId));
+
+  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(
+    escalation?.reason === "COVERAGE_NO_CLAUSES",
+    `unexpected reason: ${escalation?.reason}`,
+  );
+  assert(assessment === undefined, "the no-clause case wrote an assessment");
+}
+
 const cases: readonly [string, () => Promise<void>][] = [
   ["broken PDF dead-letters and the worker survives", brokenPdfDeadLettersAndWorkerSurvives],
   ["echo completes", echoCompletes],
@@ -1099,14 +1488,20 @@ const cases: readonly [string, () => Promise<void>][] = [
     demoPacketMatchesAndCitesClauses,
   ],
   [
-    "complete packet moves the checklist to READY",
-    completePacketMovesChecklistToReady,
+    "complete packet moves the checklist to coverage checked",
+    completePacketMovesChecklistToCoverageChecked,
   ],
   [
-    "client email approval sends exactly one outbox row and the reply resumes",
+    "client email approval sends exactly one outbox row and the reply resumes to coverage",
     clientEmailApprovalAndReplyFlow,
   ],
   ["client email rejection hands the claim to a human", clientEmailRejectFlow],
+  ["coverage escalates on an injury", coverageEscalatesOnInjury],
+  ["coverage escalates on an exclusion match", coverageEscalatesOnExclusion],
+  [
+    "coverage escalates when no policy clauses can be cited",
+    coverageEscalatesWhenClausesAreMissing,
+  ],
 ];
 
 async function main() {

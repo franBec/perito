@@ -54,6 +54,13 @@ export type PolicyClauseRow = {
   confidence: number;
 };
 
+export type PolicyClausesFollowUpJob = {
+  id: string;
+  step: "assess-coverage";
+  payload: { claimId: string };
+  idempotencyKey: string;
+};
+
 export type SavePolicyClausesInput = {
   claimId: string;
   policyId: string;
@@ -63,6 +70,7 @@ export type SavePolicyClausesInput = {
   run: AgentRunRecord;
   step: AgentStepRecord;
   calls: AgentLlmCallRecord[];
+  followUpJobs: PolicyClausesFollowUpJob[];
   event: {
     id: string;
     type: "POLICY_CLAUSES_EXTRACTED";
@@ -77,6 +85,7 @@ export type SavePolicyClausesFailureInput = {
   run: AgentRunRecord;
   step: AgentStepRecord;
   calls: AgentLlmCallRecord[];
+  followUpJobs: PolicyClausesFollowUpJob[];
   event: {
     id: string;
     type: "POLICY_CLAUSES_FAILED";
@@ -108,6 +117,7 @@ export interface PolicyClausesRepositoryShape {
     claimId: string;
     reason: PolicyClausesSkipReason;
     now: Date;
+    followUpJobs: PolicyClausesFollowUpJob[];
   }): Effect.Effect<void, AppError>;
 }
 

@@ -10,8 +10,11 @@ import {
   checklistItems,
   claims,
   clients,
+  coverageAssessmentClauses,
+  coverageAssessments,
   documentPages,
   documents,
+  escalations,
   extractions,
   jobs,
   llmCalls,
@@ -23,8 +26,11 @@ import { Db } from "@/effect/services/db";
 import type {
   ClaimChecklistItemView,
   ClaimChecklistView,
+  ClaimCoverageCitationView,
+  ClaimCoverageView,
   ClaimDetail,
   ClaimEmailView,
+  ClaimEscalationView,
   ClaimFactView,
   ClaimPolicyClausesView,
   ClaimPolicyMatchView,
@@ -53,6 +59,7 @@ import {
   derivePolicyClausesStatus,
   type CoverageTopic,
 } from "../../domain/policy-clauses";
+import { deriveCoverageStatus } from "../../domain/coverage";
 import {
   POLICY_MATCH_DETAILS,
   POLICY_MATCH_METHODS,
@@ -90,7 +97,11 @@ function toCoverageTopic(value: string): CoverageTopic {
 }
 
 function toAgentRunKind(value: string): AgentRunKind {
-  return value === "POLICY_CLAUSES" ? "POLICY_CLAUSES" : "CLAIM_FACTS";
+  if (value === "POLICY_CLAUSES" || value === "COVERAGE") {
+    return value;
+  }
+
+  return "CLAIM_FACTS";
 }
 
 function toClausesSkipReason(
@@ -600,6 +611,123 @@ export const ClaimsRepositoryLive = Layer.effect(
                     skippedReason: null,
                   };
 
+            const [coverageAssessmentRow] = await db
+              .select({
+                id: coverageAssessments.id,
+                verdict: coverageAssessments.verdict,
+                summary: coverageAssessments.summary,
+                confidence: coverageAssessments.confidence,
+                notificationDeadline:
+                  coverageAssessments.notificationDeadline,
+                createdAt: coverageAssessments.createdAt,
+              })
+              .from(coverageAssessments)
+              .where(eq(coverageAssessments.claimId, id))
+              .limit(1);
+
+            const coverageClauseRows =
+              coverageAssessmentRow === undefined
+                ? []
+                : await db
+                    .select({
+                      clauseRef: coverageAssessmentClauses.clauseRef,
+                      role: coverageAssessmentClauses.role,
+                    })
+                    .from(coverageAssessmentClauses)
+                    .where(
+                      eq(
+                        coverageAssessmentClauses.assessmentId,
+                        coverageAssessmentRow.id,
+                      ),
+                    );
+
+            const clauseByRef = new Map(
+              clauseItems.map((clause) => [clause.clauseRef, clause]),
+            );
+            const coverageCitations: ClaimCoverageCitationView[] =
+              coverageClauseRows.flatMap((row) => {
+                const clause = clauseByRef.get(row.clauseRef);
+
+                return clause === undefined
+                  ? []
+                  : [
+                      {
+                        clauseRef: clause.clauseRef,
+                        title: clause.title,
+                        coverageTopic: clause.coverageTopic,
+                        role: row.role,
+                        pageNumber: clause.pageNumber,
+                        quote: clause.quote,
+                        documentId: clause.documentId,
+                        documentFilename: clause.documentFilename,
+                      },
+                    ];
+              });
+
+            const [escalationRow] = await db
+              .select({
+                id: escalations.id,
+                reason: escalations.reason,
+                detail: escalations.detail,
+                status: escalations.status,
+                assignedTo: escalations.assignedTo,
+                createdAt: escalations.createdAt,
+                runId: escalations.runId,
+              })
+              .from(escalations)
+              .where(
+                and(
+                  eq(escalations.claimId, id),
+                  eq(escalations.status, "OPEN"),
+                ),
+              )
+              .orderBy(desc(escalations.createdAt), desc(escalations.id))
+              .limit(1);
+
+            const latestCoverageRun =
+              runs.find((run) => run.kind === "COVERAGE") ?? null;
+            const coverageStatus = deriveCoverageStatus({
+              state: row.state,
+              assessmentVerdict: coverageAssessmentRow?.verdict ?? null,
+              runStatus: latestCoverageRun?.status ?? null,
+              hasOpenEscalation: escalationRow !== undefined,
+            });
+            const coverage: ClaimCoverageView = {
+              status: coverageStatus,
+              verdict: coverageAssessmentRow?.verdict ?? null,
+              summary: coverageAssessmentRow?.summary ?? null,
+              confidence: coverageAssessmentRow?.confidence ?? null,
+              notificationDeadline:
+                coverageAssessmentRow?.notificationDeadline ?? null,
+              franchiseCitation:
+                coverageCitations.find(
+                  (citation) => citation.role === "FRANCHISE",
+                ) ?? null,
+              deadlineCitation:
+                coverageCitations.find(
+                  (citation) => citation.role === "DEADLINE",
+                ) ?? null,
+              citations: coverageCitations,
+              error:
+                coverageStatus === "FAILED"
+                  ? (latestCoverageRun?.error ??
+                    "Unknown coverage pre-check error.")
+                  : null,
+              assessedAt: coverageAssessmentRow?.createdAt ?? null,
+            };
+            const escalation: ClaimEscalationView | null =
+              escalationRow === undefined
+                ? null
+                : {
+                    id: escalationRow.id,
+                    reason: escalationRow.reason,
+                    detail: escalationRow.detail,
+                    status: escalationRow.status,
+                    assignedTo: escalationRow.assignedTo,
+                    createdAt: escalationRow.createdAt,
+                    runId: escalationRow.runId,
+                  };
+
             return {
               id: row.id,
               state: row.state,
@@ -611,6 +739,8 @@ export const ClaimsRepositoryLive = Layer.effect(
               policyClauses: clausesView,
               checklist,
               email,
+              coverage,
+              escalation,
               documents: documentRows,
               facts,
               runs,

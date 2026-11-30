@@ -72,6 +72,15 @@ export const extractPolicyClauses = Effect.fn("extractPolicyClauses")(
       return { status: "SKIPPED", reason: "ALREADY_EXTRACTED" } as const;
     }
 
+    const followUpJobs = [
+      {
+        id: randomUUID(),
+        step: "assess-coverage" as const,
+        payload: { claimId: input.claimId },
+        idempotencyKey: `assess-coverage:${input.claimId}:clauses`,
+      },
+    ];
+
     const policyDocument = selectPolicyDocument(
       loaded.documents,
       loaded.policy.policyNumber,
@@ -82,6 +91,7 @@ export const extractPolicyClauses = Effect.fn("extractPolicyClauses")(
         claimId: input.claimId,
         reason: "NO_POLICY_DOCUMENT",
         now: input.now(),
+        followUpJobs,
       });
 
       return { status: "SKIPPED", reason: "NO_POLICY_DOCUMENT" } as const;
@@ -92,6 +102,7 @@ export const extractPolicyClauses = Effect.fn("extractPolicyClauses")(
         claimId: input.claimId,
         reason: "NO_POLICY_TEXT",
         now: input.now(),
+        followUpJobs,
       });
 
       return { status: "SKIPPED", reason: "NO_POLICY_TEXT" } as const;
@@ -168,6 +179,7 @@ export const extractPolicyClauses = Effect.fn("extractPolicyClauses")(
           createdAt: finishedAt,
         },
         calls: attempt.calls,
+        followUpJobs,
         event: {
           id: randomUUID(),
           type: "POLICY_CLAUSES_FAILED",
@@ -243,6 +255,7 @@ export const extractPolicyClauses = Effect.fn("extractPolicyClauses")(
         createdAt: finishedAt,
       },
       calls: attempt.calls,
+      followUpJobs,
       event: {
         id: randomUUID(),
         type: "POLICY_CLAUSES_EXTRACTED",

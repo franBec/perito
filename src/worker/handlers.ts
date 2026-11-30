@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { AppServices } from "@/effect/runtime";
 import {
+  assessCoverage,
   checkDocuments,
   draftClientEmail,
   extractClaimFacts,
@@ -127,6 +128,21 @@ export const workerHandlers: JobHandlers<AppServices> = {
     }
 
     return draftClientEmail({
+      claimId: parsed.data.claimId,
+      now: () => new Date(),
+    }).pipe(Effect.asVoid);
+  },
+
+  "assess-coverage": (job) => {
+    const parsed = claimIdPayloadSchema.safeParse(job.payload);
+
+    if (!parsed.success) {
+      return Effect.fail(
+        new InternalError({ message: "Invalid coverage job payload" }),
+      );
+    }
+
+    return assessCoverage({
       claimId: parsed.data.claimId,
       now: () => new Date(),
     }).pipe(Effect.asVoid);

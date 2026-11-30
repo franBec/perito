@@ -11,6 +11,7 @@ import {
   clients,
   documentPages,
   documents,
+  jobs,
   llmCalls,
   policies,
   policyClauses,
@@ -276,6 +277,27 @@ export const PolicyClausesRepositoryLive = Layer.effect(
                 createdAt: input.event.createdAt,
               });
 
+              if (input.followUpJobs.length > 0) {
+                await tx
+                  .insert(jobs)
+                  .values(
+                    input.followUpJobs.map((job) => ({
+                      id: job.id,
+                      claimId: input.claimId,
+                      step: job.step,
+                      payload: job.payload,
+                      status: "PENDING" as const,
+                      attempts: 0,
+                      maxAttempts: 3,
+                      runAfter: input.now,
+                      idempotencyKey: job.idempotencyKey,
+                      createdAt: input.now,
+                      updatedAt: input.now,
+                    })),
+                  )
+                  .onConflictDoNothing({ target: jobs.idempotencyKey });
+              }
+
               return { applied: true as const, clauseCount: input.clauses.length };
             });
 
@@ -346,6 +368,27 @@ export const PolicyClausesRepositoryLive = Layer.effect(
                 payload: input.event.payload,
                 createdAt: input.event.createdAt,
               });
+
+              if (input.followUpJobs.length > 0) {
+                await tx
+                  .insert(jobs)
+                  .values(
+                    input.followUpJobs.map((job) => ({
+                      id: job.id,
+                      claimId: input.claimId,
+                      step: job.step,
+                      payload: job.payload,
+                      status: "PENDING" as const,
+                      attempts: 0,
+                      maxAttempts: 3,
+                      runAfter: input.now,
+                      idempotencyKey: job.idempotencyKey,
+                      createdAt: input.now,
+                      updatedAt: input.now,
+                    })),
+                  )
+                  .onConflictDoNothing({ target: jobs.idempotencyKey });
+              }
             });
           },
           catch: (cause) => new DatabaseError({ cause }),
@@ -354,13 +397,36 @@ export const PolicyClausesRepositoryLive = Layer.effect(
       recordSkip: (input) =>
         Effect.tryPromise({
           try: async () => {
-            await db.insert(caseEvents).values({
-              id: randomUUID(),
-              claimId: input.claimId,
-              actor: "worker",
-              type: "POLICY_CLAUSES_SKIPPED",
-              payload: { reason: input.reason },
-              createdAt: input.now,
+            await db.transaction(async (tx) => {
+              await tx.insert(caseEvents).values({
+                id: randomUUID(),
+                claimId: input.claimId,
+                actor: "worker",
+                type: "POLICY_CLAUSES_SKIPPED",
+                payload: { reason: input.reason },
+                createdAt: input.now,
+              });
+
+              if (input.followUpJobs.length > 0) {
+                await tx
+                  .insert(jobs)
+                  .values(
+                    input.followUpJobs.map((job) => ({
+                      id: job.id,
+                      claimId: input.claimId,
+                      step: job.step,
+                      payload: job.payload,
+                      status: "PENDING" as const,
+                      attempts: 0,
+                      maxAttempts: 3,
+                      runAfter: input.now,
+                      idempotencyKey: job.idempotencyKey,
+                      createdAt: input.now,
+                      updatedAt: input.now,
+                    })),
+                  )
+                  .onConflictDoNothing({ target: jobs.idempotencyKey });
+              }
             });
           },
           catch: (cause) => new DatabaseError({ cause }),

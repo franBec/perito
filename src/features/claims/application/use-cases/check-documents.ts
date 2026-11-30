@@ -69,8 +69,7 @@ export const checkDocuments = Effect.fn("checkDocuments")(
       : "READY";
     const now = input.now();
     const followUpJobs: ChecklistFollowUpJob[] =
-      targetState === "DOCS_PENDING" &&
-      summary.requiredMissingKeys.length > 0
+      targetState === "DOCS_PENDING" && summary.requiredMissingKeys.length > 0
         ? [
             {
               id: randomUUID(),
@@ -79,7 +78,16 @@ export const checkDocuments = Effect.fn("checkDocuments")(
               idempotencyKey: `draft-client-email:${input.claimId}`,
             },
           ]
-        : [];
+        : targetState === "READY"
+          ? [
+              {
+                id: randomUUID(),
+                step: "assess-coverage",
+                payload: { claimId: input.claimId },
+                idempotencyKey: `assess-coverage:${input.claimId}`,
+              },
+            ]
+          : [];
 
     const saved = yield* repository.saveChecklist({
       claimId: input.claimId,

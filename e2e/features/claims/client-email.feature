@@ -18,7 +18,7 @@ Feature: Client email and approval
     And I see the client email outbox status "Sent"
     And I see the client email was decided by "demo@perito.pt"
     When I simulate the client reply
-    Then I eventually see the claim state "Ready"
+    Then I eventually see the claim state "Coverage checked"
     And I see the checklist item "Friendly statement" as "Present"
 
   Scenario: Advisor rejects the email and the claim needs a human

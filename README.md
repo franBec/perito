@@ -29,7 +29,7 @@ The app is deployed as a synthetic demo. No real client data.
 
 ## Status
 
-Claim intake, PDF text extraction, citation-backed fact extraction, policy match, the document checklist and the client email approval gate work. What works today:
+Claim intake, PDF text extraction, citation-backed fact extraction, policy match, the document checklist, the client email approval gate and the coverage pre-check work. What works today:
 
 - Next.js 16 App Router, Tailwind 4, shadcn dashboard shell.
 - Better Auth email/password login with a seeded demo advisor.
@@ -45,11 +45,13 @@ Claim intake, PDF text extraction, citation-backed fact extraction, policy match
 - Coverage clause map with exact quotes, page citations and a policy card on the claim page.
 - Config-driven Atlântica document checklist with present/missing/invalid/needs-review items, evidence links and `DOCS_PENDING`.
 - Deterministic PT-PT client email draft, edit/approve/reject with a required reason, a mock outbox row written only after approval, and a simulated client reply that resumes the checklist to `READY`.
-- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist and the client email.
+- Citation-backed coverage pre-check with stored policy clause links, franquia and notification deadline, plus hard escalation rules for injury, unmatched policy, exclusions, low confidence, unsupported claim types, prompt injection and missing clauses.
+- Coverage and escalation cards on the claim page, always labelled "Pre-check for advisor review".
+- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email and the coverage pre-check.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, PT-PT client communications.
 
-Next: coverage check, form fill, submission, traces and evals.
+Next: form fill, submission, traces and evals.
 
 ## Tech stack
 

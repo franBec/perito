@@ -11,6 +11,30 @@ export type LlmDocumentMetadata = {
   pages: Array<{ pageNumber: number; text: string }>;
 };
 
+export type LlmCoverageClauseMetadata = {
+  clauseRef: string;
+  title: string;
+  coverageTopic: string;
+  pageNumber: number;
+  documentId: string;
+  quote: string;
+};
+
+export type LlmCoverageMetadata = {
+  claim: {
+    claimType: string;
+    summary: string | null;
+    description: string | null;
+    injury: string | null;
+  };
+  policy: {
+    insurer: string;
+    policyNumber: string;
+    franquiaCents: number;
+  };
+  clauses: LlmCoverageClauseMetadata[];
+};
+
 export type LlmGenerateObjectInput<T> = {
   schema: ZodType<T>;
   schemaName: string;
@@ -20,6 +44,7 @@ export type LlmGenerateObjectInput<T> = {
   model: LlmModelChoice;
   metadata: {
     documents: LlmDocumentMetadata[];
+    coverage?: LlmCoverageMetadata;
   };
 };
 

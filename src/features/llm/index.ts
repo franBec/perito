@@ -1,4 +1,6 @@
 export type {
+  LlmCoverageClauseMetadata,
+  LlmCoverageMetadata,
   LlmDocumentMetadata,
   LlmGenerateObjectInput,
   LlmGeneration,

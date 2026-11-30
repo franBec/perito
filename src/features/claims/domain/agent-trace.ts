@@ -7,13 +7,18 @@ export const AGENT_RUN_STATUSES = [
 
 export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
 
-export const AGENT_RUN_KINDS = ["CLAIM_FACTS", "POLICY_CLAUSES"] as const;
+export const AGENT_RUN_KINDS = [
+  "CLAIM_FACTS",
+  "POLICY_CLAUSES",
+  "COVERAGE",
+] as const;
 
 export type AgentRunKind = (typeof AGENT_RUN_KINDS)[number];
 
 export const AGENT_RUN_KIND_LABELS = {
   CLAIM_FACTS: "Claim facts",
   POLICY_CLAUSES: "Policy clauses",
+  COVERAGE: "Coverage",
 } satisfies Record<AgentRunKind, string>;
 
 export function agentRunKindLabel(kind: AgentRunKind): string {

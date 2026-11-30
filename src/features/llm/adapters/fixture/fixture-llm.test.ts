@@ -1,11 +1,12 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { claimFactsSchema, policyClausesSchema } from "@/features/claims";
+import { claimFactsSchema, coverageAssessmentSchema, policyClausesSchema } from "@/features/claims";
 import { LlmConfigurationError } from "@/lib/errors";
 
 import {
   FixtureLlm,
+  generateFixtureCoverage,
   generateFixtureFacts,
   generateFixturePolicyClauses,
 } from "./fixture-llm";
@@ -199,5 +200,150 @@ describe("fixture policy clauses", () => {
     );
 
     expect(error).toBeInstanceOf(LlmConfigurationError);
+  });
+});
+
+describe("fixture coverage assessment", () => {
+  const coverageMetadata = {
+    documents: [],
+    coverage: {
+      claim: {
+        claimType: "AUTO_COLLISION",
+        summary: "Colisão na Avenida da Liberdade",
+        description: "Reparação de carroçaria após colisão",
+        injury: "false",
+      },
+      policy: {
+        insurer: "Atlântica Seguros",
+        policyNumber: "AP-2024-88421",
+        franquiaCents: 30000,
+      },
+      clauses: [
+        {
+          clauseRef: "4.2",
+          title: "Franchise",
+          coverageTopic: "FRANCHISE",
+          pageNumber: 1,
+          documentId: "doc-policy",
+          quote: "A franquia de 300 EUR aplica-se a cada sinistro de colisão.",
+        },
+        {
+          clauseRef: "5.1",
+          title: "Notification deadline",
+          coverageTopic: "NOTIFICATION_DEADLINE",
+          pageNumber: 1,
+          documentId: "doc-policy",
+          quote:
+            "A segurada deve comunicar o sinistro no prazo de oito dias.",
+        },
+        {
+          clauseRef: "6.1",
+          title: "Exclusion",
+          coverageTopic: "EXCLUSION",
+          pageNumber: 2,
+          documentId: "doc-policy",
+          quote:
+            "Excluem-se os danos causados por condutor sem carta de condução válida.",
+        },
+        {
+          clauseRef: "8.1",
+          title: "Coverage",
+          coverageTopic: "COVERAGE",
+          pageNumber: 2,
+          documentId: "doc-policy",
+          quote:
+            "Cobertura territorial: o contrato cobre danos próprios em Portugal continental.",
+        },
+      ],
+    },
+  };
+
+  it("returns a covered assessment with franchise and deadline citations", () => {
+    const assessment = coverageAssessmentSchema.parse(
+      generateFixtureCoverage(coverageMetadata),
+    );
+
+    expect(assessment.verdict).toBe("COVERED");
+    expect(assessment.franchiseClauseRef).toBe("4.2");
+    expect(assessment.notificationClauseRef).toBe("5.1");
+    expect(assessment.citedClauseRefs).toEqual(["4.2", "5.1", "8.1"]);
+    expect(assessment.summary).toContain("€300.00");
+  });
+
+  it("returns a not-covered assessment when the description matches the exclusion", () => {
+    const assessment = coverageAssessmentSchema.parse(
+      generateFixtureCoverage({
+        ...coverageMetadata,
+        coverage: {
+          ...coverageMetadata.coverage,
+          claim: {
+            ...coverageMetadata.coverage.claim,
+            description: "Colisão com condutor sem carta de condução.",
+          },
+        },
+      }),
+    );
+
+    expect(assessment.verdict).toBe("NOT_COVERED");
+    expect(assessment.matchedExclusions).toEqual(["6.1"]);
+    expect(assessment.confidence).toBe(92);
+  });
+
+  it("throws when no citable clause is present", () => {
+    expect(() =>
+      coverageAssessmentSchema.parse(
+        generateFixtureCoverage({
+          documents: [],
+          coverage: {
+            ...coverageMetadata.coverage,
+            clauses: [
+              {
+                clauseRef: "6.1",
+                title: "Exclusion",
+                coverageTopic: "EXCLUSION",
+                pageNumber: 2,
+                documentId: "doc-policy",
+                quote: "Excluem-se os danos.",
+              },
+            ],
+          },
+        }),
+      ),
+    ).toThrow();
+  });
+});
+
+describe("fixture injury detection", () => {
+  it("detects an explicit injury line", () => {
+    const facts = claimFactsSchema.parse(
+      generateFixtureFacts({
+        documents: [
+          {
+            id: "doc-statement",
+            filename: "declaracao-amigavel.pdf",
+            pages: [
+              {
+                pageNumber: 1,
+                text: "Declaração Amigável\nLesão: Sim\nCondutor B ferido.",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(facts.injury.value).toBe(true);
+    expect(facts.injury.confidence).toBe(95);
+    expect(facts.injury.citation?.quote).toBe("Lesão: Sim");
+  });
+
+  it("keeps injury null when the pages are silent", () => {
+    const facts = claimFactsSchema.parse(generateFixtureFacts(metadata));
+
+    expect(facts.injury).toEqual({
+      value: null,
+      confidence: 0,
+      citation: null,
+    });
   });
 });
