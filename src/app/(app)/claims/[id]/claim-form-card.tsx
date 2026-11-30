@@ -291,9 +291,7 @@ export function ClaimFormCard({
                     disabled={busy}
                     onClick={onSave}
                   >
-                    {pending === "save"
-                      ? "Saving…"
-                      : "Save and regenerate"}
+                    {pending === "save" ? "Saving…" : "Save and regenerate"}
                   </Button>
                   <Button
                     type="button"

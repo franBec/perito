@@ -66,8 +66,6 @@ When("I open the text for {string}", async ({ page }, filename: string) => {
 When("I go back to the claim", async ({ page }) => {
   await page.getByRole("link", { name: /Back to claim/ }).click();
 
-  await expect(page).toHaveURL(
-    /\/claims\/[0-9a-f-]{36}(?:#documents)?$/,
-  );
+  await expect(page).toHaveURL(/\/claims\/[0-9a-f-]{36}(?:#documents)?$/);
   await expect(page.locator("#documents")).toBeVisible();
 });

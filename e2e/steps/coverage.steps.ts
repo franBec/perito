@@ -23,9 +23,9 @@ Then(
 );
 
 Then("I see the coverage advisor label", async ({ page }) => {
-  await expect(
-    page.getByTestId("coverage-advisor-label"),
-  ).toContainText("advisor decides");
+  await expect(page.getByTestId("coverage-advisor-label")).toContainText(
+    "advisor decides",
+  );
 });
 
 Then(

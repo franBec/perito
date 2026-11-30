@@ -23,9 +23,7 @@ When("I sign in with {string}", async ({ page }, password: string) => {
 
 Then("I see the claims desk", async ({ page }) => {
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(
-    page.getByRole("heading", { name: "Overview" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 });
 
 When("I reload the page", async ({ page }) => {
@@ -34,19 +32,14 @@ When("I reload the page", async ({ page }) => {
 
 Then("I still see the claims desk", async ({ page }) => {
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(
-    page.getByRole("heading", { name: "Overview" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 });
 
 Then("I see {string}", async ({ page }, text: string) => {
   await expect(page.getByText(text).first()).toBeVisible();
 });
 
-async function signIn(
-  page: import("@playwright/test").Page,
-  password: string,
-) {
+async function signIn(page: import("@playwright/test").Page, password: string) {
   await page.getByLabel("Demo password").fill(password);
   await page.getByRole("button", { name: "Enter demo" }).click();
 }

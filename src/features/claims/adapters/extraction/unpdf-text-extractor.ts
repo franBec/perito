@@ -12,9 +12,7 @@ import {
   sanitizePageText,
 } from "../../domain/extraction";
 
-export async function extractPdfPages(
-  data: Uint8Array,
-): Promise<ExtractedPdf> {
+export async function extractPdfPages(data: Uint8Array): Promise<ExtractedPdf> {
   const { extractText } = await import("unpdf");
   const { totalPages, text } = await extractText(data, {
     mergePages: false,

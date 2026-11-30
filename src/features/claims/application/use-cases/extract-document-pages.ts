@@ -74,17 +74,21 @@ export const extractDocumentPages = Effect.fn("extractDocumentPages")(
     }
 
     const extracted = yield* Effect.gen(function* () {
-      const data = yield* storage.read(document.storageKey).pipe(
-        Effect.catchEager((cause: AppError) =>
-          failExtraction({ reason: "READ_FAILED", cause }),
-        ),
-      );
+      const data = yield* storage
+        .read(document.storageKey)
+        .pipe(
+          Effect.catchEager((cause: AppError) =>
+            failExtraction({ reason: "READ_FAILED", cause }),
+          ),
+        );
 
-      return yield* extractor.extract(data).pipe(
-        Effect.catchEager((error: DocumentExtractionError) =>
-          failExtraction({ reason: error.reason, cause: error.cause }),
-        ),
-      );
+      return yield* extractor
+        .extract(data)
+        .pipe(
+          Effect.catchEager((error: DocumentExtractionError) =>
+            failExtraction({ reason: error.reason, cause: error.cause }),
+          ),
+        );
     });
 
     yield* repository.replaceDocumentPages({

@@ -37,9 +37,12 @@ export const formFields = pgTable(
     value: text("value"),
     required: boolean("required").notNull(),
     source: formFieldSourceEnum("source").notNull(),
-    sourceDocumentId: text("source_document_id").references(() => documents.id, {
-      onDelete: "set null",
-    }),
+    sourceDocumentId: text("source_document_id").references(
+      () => documents.id,
+      {
+        onDelete: "set null",
+      },
+    ),
     sourcePageNumber: integer("source_page_number"),
     sourceQuote: text("source_quote"),
     confidence: integer("confidence"),

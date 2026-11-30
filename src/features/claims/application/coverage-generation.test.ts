@@ -108,9 +108,7 @@ describe("coverage llm orchestration", () => {
     Effect.gen(function* () {
       const { result, calls } = yield* run([
         () =>
-          Effect.succeed(
-            generation(assessment({ citedClauseRefs: ["9.9"] })),
-          ),
+          Effect.succeed(generation(assessment({ citedClauseRefs: ["9.9"] }))),
         () => Effect.succeed(generation(assessment())),
       ]);
 
@@ -124,9 +122,7 @@ describe("coverage llm orchestration", () => {
   it.effect("fails after the fallback returns an invalid assessment", () =>
     Effect.gen(function* () {
       const invalid = () =>
-        Effect.succeed(
-          generation(assessment({ matchedExclusions: ["4.2"] })),
-        );
+        Effect.succeed(generation(assessment({ matchedExclusions: ["4.2"] })));
       const { result, calls } = yield* run([invalid, invalid, invalid]);
 
       expect(result.status).toBe("FAILED");

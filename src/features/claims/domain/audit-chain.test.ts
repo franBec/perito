@@ -79,9 +79,9 @@ function verify(rows: CaseEventChainRow[], headCount = rows.length) {
 
 describe("canonical case event JSON", () => {
   it("sorts object keys recursively", () => {
-    expect(
-      canonicalCaseEventJson({ b: 1, a: [{ d: 4, c: 3 }] }),
-    ).toBe('{"a":[{"c":3,"d":4}],"b":1}');
+    expect(canonicalCaseEventJson({ b: 1, a: [{ d: 4, c: 3 }] })).toBe(
+      '{"a":[{"c":3,"d":4}],"b":1}',
+    );
   });
 
   it("normalizes payloads through JSON", () => {
@@ -110,9 +110,9 @@ describe("case event hash", () => {
       prevHash: null,
     };
 
-    expect(
-      caseEventHash({ ...base, payload: { b: 2, a: 1 } }),
-    ).toBe(caseEventHash({ ...base, payload: { a: 1, b: 2 } }));
+    expect(caseEventHash({ ...base, payload: { b: 2, a: 1 } })).toBe(
+      caseEventHash({ ...base, payload: { a: 1, b: 2 } }),
+    );
   });
 
   it("changes when a hashed field changes", () => {

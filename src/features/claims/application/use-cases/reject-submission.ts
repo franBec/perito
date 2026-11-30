@@ -48,11 +48,7 @@ export const rejectSubmission = Effect.fn("rejectSubmission")(
     reason: string;
     actor: string;
     now: Date;
-  }): Effect.fn.Return<
-    RejectSubmissionResult,
-    AppError,
-    SubmissionRepository
-  > {
+  }): Effect.fn.Return<RejectSubmissionResult, AppError, SubmissionRepository> {
     const repository = yield* SubmissionRepository;
 
     const parsed = rejectReasonSchema.safeParse(input.reason);

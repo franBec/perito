@@ -24,9 +24,7 @@ export type RequestSubmissionApprovalResult =
  * approval payload pins the PDF document and its hash. No submission row exists
  * until the approval is approved.
  */
-export const requestSubmissionApproval = Effect.fn(
-  "requestSubmissionApproval",
-)(
+export const requestSubmissionApproval = Effect.fn("requestSubmissionApproval")(
   function* (input: {
     claimId: string;
     actor: string;

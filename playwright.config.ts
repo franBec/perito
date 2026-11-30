@@ -18,10 +18,8 @@ const baseURL = remoteBaseUrl ?? `http://localhost:${port}`;
 const databaseUrl =
   process.env.DATABASE_URL_TEST ?? process.env.DATABASE_URL ?? "";
 const chromePath =
-  process.env.CHROME_PATH ??
-  "/etc/profiles/per-user/pollito/bin/google-chrome";
-const executablePath =
-  !isCi && existsSync(chromePath) ? chromePath : undefined;
+  process.env.CHROME_PATH ?? "/etc/profiles/per-user/pollito/bin/google-chrome";
+const executablePath = !isCi && existsSync(chromePath) ? chromePath : undefined;
 const slowMo = Number(process.env.PW_SLOWMO ?? 0);
 const timeout = Number(process.env.PW_TIMEOUT ?? 30_000);
 

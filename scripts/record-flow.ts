@@ -108,14 +108,7 @@ async function main() {
   try {
     execFileSync(
       "pnpm",
-      [
-        "exec",
-        "playwright",
-        "test",
-        "--grep",
-        tag,
-        "--reporter=list,json",
-      ],
+      ["exec", "playwright", "test", "--grep", tag, "--reporter=list,json"],
       {
         stdio: "inherit",
         env: {
@@ -135,7 +128,9 @@ async function main() {
   const reportText = await readFile(reportPath, "utf8").catch(() => null);
 
   if (reportText === null) {
-    throw playwrightError ?? new Error("No Playwright JSON report was written.");
+    throw (
+      playwrightError ?? new Error("No Playwright JSON report was written.")
+    );
   }
 
   const videos = collectVideos(JSON.parse(reportText) as Report);

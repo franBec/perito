@@ -28,9 +28,7 @@ import type { ApprovalStatus } from "../../domain/approval";
 import { CLAIM_SUBMIT_APPROVAL_TYPE } from "../../domain/claim-submission";
 import { appendCaseEvents } from "./case-event-log";
 
-function toDecision(
-  status: ApprovalStatus,
-): "APPROVED" | "REJECTED" | null {
+function toDecision(status: ApprovalStatus): "APPROVED" | "REJECTED" | null {
   return status === "PENDING" ? null : status;
 }
 
@@ -431,7 +429,10 @@ export const SubmissionRepositoryLive = Layer.effect(
           }
 
           if (result.kind === "already_queued") {
-            return { applied: false as const, reason: "ALREADY_QUEUED" as const };
+            return {
+              applied: false as const,
+              reason: "ALREADY_QUEUED" as const,
+            };
           }
 
           return {

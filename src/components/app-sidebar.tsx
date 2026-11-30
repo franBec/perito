@@ -71,7 +71,10 @@ export function AppSidebar({
           <SidebarGroupContent className="flex flex-col gap-4">
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild className="bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground">
+                <SidebarMenuButton
+                  asChild
+                  className="bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                >
                   <Link href="/claims">
                     <PlusIcon />
                     <span>New claim</span>

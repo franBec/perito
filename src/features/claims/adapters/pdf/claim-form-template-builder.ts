@@ -136,7 +136,10 @@ export async function buildClaimFormTemplate(): Promise<Uint8Array> {
   document.setProducer("Perito");
   document.setCreator("Perito");
 
-  const page = document.addPage([CLAIM_FORM_PAGE_WIDTH, CLAIM_FORM_PAGE_HEIGHT]);
+  const page = document.addPage([
+    CLAIM_FORM_PAGE_WIDTH,
+    CLAIM_FORM_PAGE_HEIGHT,
+  ]);
   const form = document.getForm();
 
   page.drawText("Atlântica Seguros", {

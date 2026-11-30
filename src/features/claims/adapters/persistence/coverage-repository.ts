@@ -20,11 +20,7 @@ import {
   policyClauses,
 } from "@/db/schema";
 import { Db } from "@/effect/services/db";
-import {
-  ConflictError,
-  DatabaseError,
-  NotFoundError,
-} from "@/lib/errors";
+import { ConflictError, DatabaseError, NotFoundError } from "@/lib/errors";
 
 import {
   CoverageRepository,
@@ -128,10 +124,7 @@ export const CoverageRepositoryLive = Layer.effect(
                 documentFilename: documents.filename,
               })
               .from(policyClauses)
-              .innerJoin(
-                documents,
-                eq(policyClauses.documentId, documents.id),
-              )
+              .innerJoin(documents, eq(policyClauses.documentId, documents.id))
               .where(eq(policyClauses.claimId, claimId))
               .orderBy(
                 asc(policyClauses.pageNumber),
@@ -202,10 +195,7 @@ export const CoverageRepositoryLive = Layer.effect(
               .orderBy(desc(agentRuns.startedAt), desc(agentRuns.id))
               .limit(1);
 
-            const clauseStatus:
-              | "READY"
-              | "PENDING"
-              | "FAILED" =
+            const clauseStatus: "READY" | "PENDING" | "FAILED" =
               clauseRows.length > 0
                 ? "READY"
                 : clauseRun?.status === "FAILED" || clauseSkip !== undefined
@@ -405,8 +395,7 @@ export const CoverageRepositoryLive = Layer.effect(
                     verdict: input.assessment.verdict,
                     summary: input.assessment.summary,
                     confidence: input.assessment.confidence,
-                    notificationDeadline:
-                      input.assessment.notificationDeadline,
+                    notificationDeadline: input.assessment.notificationDeadline,
                     runId: input.run.id,
                     createdAt: input.now,
                   });

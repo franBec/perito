@@ -25,9 +25,7 @@ export function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
   return modifiers?.some((modifier) => modifier.kind === kind) ?? false;
 }
 
-export function isFunctionLike(
-  node: ts.Node,
-): node is ts.SignatureDeclaration {
+export function isFunctionLike(node: ts.Node): node is ts.SignatureDeclaration {
   return ts.isFunctionLike(node);
 }
 

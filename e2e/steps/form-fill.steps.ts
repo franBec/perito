@@ -45,9 +45,12 @@ Then(
   },
 );
 
-Then("I see the claim form status {string}", async ({ page }, status: string) => {
-  await expect(page.getByTestId("claim-form-status")).toHaveText(status);
-});
+Then(
+  "I see the claim form status {string}",
+  async ({ page }, status: string) => {
+    await expect(page.getByTestId("claim-form-status")).toHaveText(status);
+  },
+);
 
 Then(
   "I see the claim form field {string} from {string}",

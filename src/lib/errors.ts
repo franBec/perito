@@ -164,9 +164,7 @@ export class LlmInvalidOutputError extends Data.TaggedError(
 }
 
 export type LlmCallError =
-  | LlmConfigurationError
-  | LlmTransientError
-  | LlmInvalidOutputError;
+  LlmConfigurationError | LlmTransientError | LlmInvalidOutputError;
 
 export function isLlmCallError(value: unknown): value is LlmCallError {
   return (

@@ -26,8 +26,7 @@ export const GET = routeHandler(
     }
 
     const { id, documentId } = await context.params;
-    const download =
-      new URL(request.url).searchParams.get("download") === "1";
+    const download = new URL(request.url).searchParams.get("download") === "1";
     const file = await runEffect(getClaimFormFile({ claimId: id, documentId }));
     const body = new Blob([new Uint8Array(file.bytes)], { type: file.mime });
 

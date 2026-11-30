@@ -26,7 +26,9 @@ describe("persistence boundary", () => {
 
       const text = textOf(file);
 
-      return /from\s+"@\/db(\/|")/.test(text) || /from\s+"drizzle-orm/.test(text);
+      return (
+        /from\s+"@\/db(\/|")/.test(text) || /from\s+"drizzle-orm/.test(text)
+      );
     });
 
     expect(offenders).toEqual([]);

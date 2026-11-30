@@ -147,10 +147,7 @@ describe("claim form field mapping", () => {
       value: null,
       required: false,
     });
-    expect(built.missingRequiredKeys).toEqual([
-      "eventDateTime",
-      "eventPlace",
-    ]);
+    expect(built.missingRequiredKeys).toEqual(["eventDateTime", "eventPlace"]);
     expect(built.advisorInputKeys).toEqual([
       "eventDateTime",
       "eventPlace",
@@ -202,7 +199,9 @@ describe("claim form helpers", () => {
       "Apólice; Declaração amigável; Fatura; 2 fotografias",
     );
     expect(
-      claimFormDocumentsAttached([{ kind: "CLAIM_FORM", filename: "form.pdf" }]),
+      claimFormDocumentsAttached([
+        { kind: "CLAIM_FORM", filename: "form.pdf" },
+      ]),
     ).toBeNull();
     expect(
       claimFormDocumentsAttached([
@@ -245,18 +244,18 @@ describe("claim form helpers", () => {
   it("validates advisor input keys, lengths and the event date time", () => {
     expect(claimFormInputIssues({ eventPlace: "Lisboa" })).toEqual({});
     expect(claimFormInputIssues({ eventDateTime: "2026-01-12" })).toEqual({});
-    expect(
-      claimFormInputIssues({ eventDateTime: "2026-01-12 14:30" }),
-    ).toEqual({});
+    expect(claimFormInputIssues({ eventDateTime: "2026-01-12 14:30" })).toEqual(
+      {},
+    );
     expect(claimFormInputIssues({ eventDateTime: "12/01/2026" })).toEqual({
       eventDateTime: ["Use a date (YYYY-MM-DD) with an optional time (HH:MM)."],
     });
     expect(claimFormInputIssues({ unknownField: "x" })).toEqual({
       unknownField: ["unknownField is not a claim form field."],
     });
-    expect(
-      claimFormInputIssues({ nif: "9".repeat(21) }).nif?.[0],
-    ).toContain("20 characters or fewer");
+    expect(claimFormInputIssues({ nif: "9".repeat(21) }).nif?.[0]).toContain(
+      "20 characters or fewer",
+    );
     expect(
       claimFormInputIssues({ eventPlace: 42 as unknown as string }).eventPlace,
     ).toEqual(["Enter a text value."]);

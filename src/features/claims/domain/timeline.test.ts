@@ -81,11 +81,9 @@ describe("timeline details", () => {
   });
 
   it("extracts run links for traceable events", () => {
-    expect(
-      timelineEventRunId("COVERAGE_ASSESSED", { runId: "run-1" }),
-    ).toBe("run-1");
-    expect(timelineEventRunId("CLAIM_RECEIVED", { runId: "run-1" })).toBe(
-      null,
+    expect(timelineEventRunId("COVERAGE_ASSESSED", { runId: "run-1" })).toBe(
+      "run-1",
     );
+    expect(timelineEventRunId("CLAIM_RECEIVED", { runId: "run-1" })).toBe(null);
   });
 });

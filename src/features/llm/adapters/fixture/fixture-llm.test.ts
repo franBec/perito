@@ -1,7 +1,11 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { claimFactsSchema, coverageAssessmentSchema, policyClausesSchema } from "@/features/claims";
+import {
+  claimFactsSchema,
+  coverageAssessmentSchema,
+  policyClausesSchema,
+} from "@/features/claims";
 import { LlmConfigurationError } from "@/lib/errors";
 
 import {
@@ -233,8 +237,7 @@ describe("fixture coverage assessment", () => {
           coverageTopic: "NOTIFICATION_DEADLINE",
           pageNumber: 1,
           documentId: "doc-policy",
-          quote:
-            "A segurada deve comunicar o sinistro no prazo de oito dias.",
+          quote: "A segurada deve comunicar o sinistro no prazo de oito dias.",
         },
         {
           clauseRef: "6.1",

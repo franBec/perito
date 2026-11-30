@@ -86,7 +86,10 @@ describe("pdf-lib claim form filler", () => {
   it("rejects a template that is missing a configured field", async () => {
     const document = await PDFDocument.load(await buildClaimFormTemplate());
 
-    document.getForm().getTextField("nif").acroField.setPartialName("nif_renamed");
+    document
+      .getForm()
+      .getTextField("nif")
+      .acroField.setPartialName("nif_renamed");
 
     const bytes = await document.save();
     const error = await Effect.runPromise(

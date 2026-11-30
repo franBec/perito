@@ -66,9 +66,7 @@ export async function rejectClientEmailAction(input: {
   return result;
 }
 
-export async function simulateClientReplyAction(input: {
-  claimId: string;
-}) {
+export async function simulateClientReplyAction(input: { claimId: string }) {
   const session = await requireSession();
 
   const result = await runAction(
@@ -112,9 +110,7 @@ export async function saveClaimFormInputsAction(input: {
   return result;
 }
 
-export async function regenerateClaimFormAction(input: {
-  claimId: string;
-}) {
+export async function regenerateClaimFormAction(input: { claimId: string }) {
   await requireSession();
 
   const result = await runAction(

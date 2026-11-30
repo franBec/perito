@@ -28,10 +28,7 @@ export type CaseEventChainRow = {
 };
 
 export type CaseEventChainStatus =
-  | "VERIFIED"
-  | "VERIFIED_WITH_LEGACY_PREFIX"
-  | "LEGACY"
-  | "BROKEN";
+  "VERIFIED" | "VERIFIED_WITH_LEGACY_PREFIX" | "LEGACY" | "BROKEN";
 
 export type CaseEventChainRowStatus = "HASHED" | "LEGACY" | "BROKEN";
 
@@ -133,13 +130,11 @@ export function caseEventHash(input: CaseEventHashInput): string {
     .digest("hex");
 }
 
-export function verifyCaseEventChain(
-  input: {
-    rows: CaseEventChainRow[];
-    headHash: string | null;
-    headCount: number;
-  },
-): CaseEventChainVerification {
+export function verifyCaseEventChain(input: {
+  rows: CaseEventChainRow[];
+  headHash: string | null;
+  headCount: number;
+}): CaseEventChainVerification {
   const rows = [...input.rows].sort((left, right) => left.seq - right.seq);
   const results: CaseEventChainRowResult[] = [];
 

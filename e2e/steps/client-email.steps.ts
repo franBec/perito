@@ -96,18 +96,18 @@ Then(
 Then(
   "I see the client email outbox status {string}",
   async ({ page }, status: string) => {
-    await expect(
-      page.getByTestId("client-email-outbox-status"),
-    ).toHaveText(status);
+    await expect(page.getByTestId("client-email-outbox-status")).toHaveText(
+      status,
+    );
   },
 );
 
 Then(
   "I see the client email was decided by {string}",
   async ({ page }, actor: string) => {
-    await expect(
-      page.getByTestId("client-email-decided-by"),
-    ).toContainText(actor);
+    await expect(page.getByTestId("client-email-decided-by")).toContainText(
+      actor,
+    );
   },
 );
 

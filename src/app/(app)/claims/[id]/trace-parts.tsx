@@ -163,9 +163,7 @@ export function CallList({ run }: { run: ClaimRunView }) {
           className="space-y-1 py-3 first:pt-0 last:pb-0"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium">
-              Attempt {call.attempt}
-            </span>
+            <span className="text-sm font-medium">Attempt {call.attempt}</span>
             <Badge variant={callStatusVariant(call.status)}>
               {call.status}
             </Badge>

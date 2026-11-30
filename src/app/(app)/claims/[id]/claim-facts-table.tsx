@@ -2,11 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronsUpDown,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import {
@@ -101,10 +97,7 @@ function SortHeader({
         ) : direction === "desc" ? (
           <ArrowDown className="size-3" aria-hidden="true" />
         ) : (
-          <ChevronsUpDown
-            className="size-3 opacity-40"
-            aria-hidden="true"
-          />
+          <ChevronsUpDown className="size-3 opacity-40" aria-hidden="true" />
         )}
       </button>
     </TableHead>
@@ -131,9 +124,7 @@ function FactValue({ fact }: { fact: ClaimFactView }) {
 function FactConfidence({ fact }: { fact: ClaimFactView }) {
   if (fact.value === null) {
     return (
-      <span className="flex justify-end text-xs text-muted-foreground">
-        —
-      </span>
+      <span className="flex justify-end text-xs text-muted-foreground">—</span>
     );
   }
 
@@ -220,8 +211,7 @@ function MobileSort({
                 ? null
                 : {
                     key: next as ClaimFactsSortKey,
-                    direction:
-                      sort?.key === next ? sort.direction : "asc",
+                    direction: sort?.key === next ? sort.direction : "asc",
                   },
             );
           }}

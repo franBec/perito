@@ -293,6 +293,9 @@ importers:
       playwright-bdd:
         specifier: ^9.2.1
         version: 9.2.1(@playwright/test@1.65.1)
+      prettier:
+        specifier: ^3.10.1
+        version: 3.10.1
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3

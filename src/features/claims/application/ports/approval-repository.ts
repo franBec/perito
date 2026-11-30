@@ -46,8 +46,7 @@ export type CreateEmailDraftInput = {
 };
 
 export type CreateEmailDraftResult =
-  | { created: true }
-  | { created: false; reason: "ALREADY_DRAFTED" };
+  { created: true } | { created: false; reason: "ALREADY_DRAFTED" };
 
 export type LoadedApprovalDecision = {
   claim: {
@@ -121,15 +120,11 @@ export type EmailDecisionResult =
     };
 
 export interface ApprovalRepositoryShape {
-  loadForDraft(
-    claimId: string,
-  ): Effect.Effect<LoadedForDraft | null, AppError>;
+  loadForDraft(claimId: string): Effect.Effect<LoadedForDraft | null, AppError>;
   createEmailDraft(
     input: CreateEmailDraftInput,
   ): Effect.Effect<CreateEmailDraftResult, AppError>;
-  recordSkip(
-    input: RecordApprovalSkipInput,
-  ): Effect.Effect<void, AppError>;
+  recordSkip(input: RecordApprovalSkipInput): Effect.Effect<void, AppError>;
   loadForDecision(input: {
     claimId: string;
     approvalId: string;

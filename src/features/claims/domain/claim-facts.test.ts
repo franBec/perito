@@ -151,10 +151,7 @@ describe("claim facts rules", () => {
 
   it("normalizes whitespace and case for the quote check", () => {
     expect(
-      isQuoteInPageText(
-        "  número   DE apólice: AP-2024-88421 ",
-        POLICY_TEXT,
-      ),
+      isQuoteInPageText("  número   DE apólice: AP-2024-88421 ", POLICY_TEXT),
     ).toBe(true);
     expect(isQuoteInPageText("paraphrased policy line", POLICY_TEXT)).toBe(
       false,
@@ -188,10 +185,7 @@ describe("claim facts rules", () => {
     );
     const fabricated = claimFactsCitationIssues(
       buildFacts({
-        policyNumber: found(
-          "AP-2024-88421",
-          "A different policy sentence",
-        ),
+        policyNumber: found("AP-2024-88421", "A different policy sentence"),
       }),
       pages,
     );

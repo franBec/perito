@@ -6,8 +6,7 @@ import type { ClaimTraceExport } from "./dto";
 const SECRET_KEY =
   /^(api[_-]?key|authorization|bearer|secret|password|access[_-]?token|refresh[_-]?token|client[_-]?secret)$/i;
 
-const SECRET_STRING =
-  /\bsk-[A-Za-z0-9_-]{16,}\b|\bBearer\s+[A-Za-z0-9._-]+\b/g;
+const SECRET_STRING = /\bsk-[A-Za-z0-9_-]{16,}\b|\bBearer\s+[A-Za-z0-9._-]+\b/g;
 
 function redactString(value: string): string {
   return value.replace(SECRET_STRING, "[REDACTED]");
@@ -85,8 +84,7 @@ export function buildClaimTraceExport(
           : (redactTraceValue(step.error, redact) as string),
       createdAt: step.createdAt.toISOString(),
       input: redactRecord(step.input, redact),
-      output:
-        step.output === null ? null : redactRecord(step.output, redact),
+      output: step.output === null ? null : redactRecord(step.output, redact),
     })),
     calls: record.calls.map((call) => ({
       id: call.id,

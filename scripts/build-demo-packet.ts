@@ -154,11 +154,7 @@ async function buildFriendlyStatementPdf(): Promise<Uint8Array> {
 }
 
 async function main() {
-  const outputDirectory = path.join(
-    process.cwd(),
-    "assets",
-    "demo-packet",
-  );
+  const outputDirectory = path.join(process.cwd(), "assets", "demo-packet");
 
   await mkdir(outputDirectory, { recursive: true });
 

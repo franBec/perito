@@ -9,17 +9,13 @@ import {
   type AppError,
 } from "@/lib/errors";
 
-import {
-  isAllowedUploadSize,
-  sniffUploadMime,
-} from "../../domain/document";
+import { isAllowedUploadSize, sniffUploadMime } from "../../domain/document";
 import { ClaimsRepository } from "../ports/claims-repository";
 import { ClientReplySource } from "../ports/client-reply-source";
 import { DocumentStorage } from "../ports/document-storage";
 import type { UploadLimits } from "./create-claim-from-packet";
 
-const MIME_REJECTION_MESSAGE =
-  "Only PDF, PNG and JPEG files are accepted.";
+const MIME_REJECTION_MESSAGE = "Only PDF, PNG and JPEG files are accepted.";
 
 export type SimulateClientReplyResult =
   | { status: "ADDED"; documentId: string }

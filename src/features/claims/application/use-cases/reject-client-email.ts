@@ -45,11 +45,7 @@ export const rejectClientEmail = Effect.fn("rejectClientEmail")(
     reason: string;
     actor: string;
     now: Date;
-  }): Effect.fn.Return<
-    RejectClientEmailResult,
-    AppError,
-    ApprovalRepository
-  > {
+  }): Effect.fn.Return<RejectClientEmailResult, AppError, ApprovalRepository> {
     const repository = yield* ApprovalRepository;
 
     const parsed = rejectReasonSchema.safeParse(input.reason);

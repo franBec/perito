@@ -192,11 +192,7 @@ export type ClaimFormFieldView = {
 };
 
 export type ClaimFormStatus =
-  | "NONE"
-  | "PENDING"
-  | "NEEDS_INPUT"
-  | "FILLED"
-  | "FAILED";
+  "NONE" | "PENDING" | "NEEDS_INPUT" | "FILLED" | "FAILED";
 
 export type ClaimFormDocumentView = {
   id: string;

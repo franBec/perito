@@ -1,7 +1,4 @@
-import type {
-  DocumentExtractionStatus,
-  DocumentKind,
-} from "./document";
+import type { DocumentExtractionStatus, DocumentKind } from "./document";
 
 export const CHECKLIST_ITEM_STATUSES = [
   "PRESENT",
@@ -19,9 +16,7 @@ export const CHECKLIST_ITEM_STATUS_LABELS = {
   NEEDS_REVIEW: "Needs review",
 } satisfies Record<ChecklistItemStatus, string>;
 
-export function checklistItemStatusLabel(
-  status: ChecklistItemStatus,
-): string {
+export function checklistItemStatusLabel(status: ChecklistItemStatus): string {
   return CHECKLIST_ITEM_STATUS_LABELS[status];
 }
 
@@ -270,9 +265,7 @@ function evaluateItem(
   const strong = candidates.filter(
     (candidate) => candidate.strength === "STRONG",
   );
-  const weak = candidates.filter(
-    (candidate) => candidate.strength === "WEAK",
-  );
+  const weak = candidates.filter((candidate) => candidate.strength === "WEAK");
   const usableStrong = strong.filter(
     (candidate) => invalidReason(item, candidate.document) === null,
   );
@@ -352,10 +345,7 @@ export function evaluateChecklist(
 }
 
 export function summarizeChecklist(
-  items: readonly Pick<
-    ChecklistItemResult,
-    "key" | "required" | "status"
-  >[],
+  items: readonly Pick<ChecklistItemResult, "key" | "required" | "status">[],
 ): ChecklistSummary {
   const counts: ChecklistCounts = {
     present: 0,

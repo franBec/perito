@@ -9,10 +9,7 @@ import type { ClaimType } from "../domain/claim";
 import type { DocumentKind } from "../domain/document";
 import { buildPromptDocumentBlocks } from "./prompt-blocks";
 
-export {
-  MAX_PAGE_PROMPT_CHARS,
-  MAX_TOTAL_PROMPT_CHARS,
-} from "./prompt-blocks";
+export { MAX_PAGE_PROMPT_CHARS, MAX_TOTAL_PROMPT_CHARS } from "./prompt-blocks";
 
 export const CLAIM_FACTS_PROMPT_VERSION = "claim-facts/v1";
 

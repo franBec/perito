@@ -38,9 +38,7 @@ describe("policy clause validation", () => {
   it("accepts a clause whose quote and number are on the cited page", () => {
     const parsed = policyClausesSchema.parse({ clauses: [clause()] });
 
-    expect(
-      policyClauseIssues(parsed.clauses, index, "doc-policy"),
-    ).toEqual([]);
+    expect(policyClauseIssues(parsed.clauses, index, "doc-policy")).toEqual([]);
   });
 
   it("rejects a fabricated quote", () => {
@@ -70,9 +68,7 @@ describe("policy clause validation", () => {
       "doc-policy",
     );
 
-    expect(issues.map((issue) => issue.code)).toEqual([
-      "NOT_POLICY_DOCUMENT",
-    ]);
+    expect(issues.map((issue) => issue.code)).toEqual(["NOT_POLICY_DOCUMENT"]);
   });
 
   it("rejects a clause number that is not printed on the page", () => {
@@ -92,9 +88,7 @@ describe("policy clause validation", () => {
       "doc-policy",
     );
 
-    expect(issues.map((issue) => issue.code)).toEqual([
-      "DUPLICATE_CLAUSE_REF",
-    ]);
+    expect(issues.map((issue) => issue.code)).toEqual(["DUPLICATE_CLAUSE_REF"]);
   });
 
   it("rejects an empty clause list", () => {

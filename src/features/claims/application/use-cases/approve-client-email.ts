@@ -113,9 +113,7 @@ export const approveClientEmail = Effect.fn("approveClientEmail")(
       );
     }
 
-    const draft = clientEmailPayloadSchema.safeParse(
-      loaded.approval.payload,
-    );
+    const draft = clientEmailPayloadSchema.safeParse(loaded.approval.payload);
 
     if (!draft.success) {
       return yield* Effect.fail(

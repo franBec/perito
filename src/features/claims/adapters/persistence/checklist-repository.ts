@@ -3,18 +3,9 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
-import {
-  checklistItems,
-  claims,
-  documents,
-  jobs,
-} from "@/db/schema";
+import { checklistItems, claims, documents, jobs } from "@/db/schema";
 import { Db } from "@/effect/services/db";
-import {
-  ConflictError,
-  DatabaseError,
-  NotFoundError,
-} from "@/lib/errors";
+import { ConflictError, DatabaseError, NotFoundError } from "@/lib/errors";
 
 import {
   ChecklistRepository,
@@ -115,8 +106,7 @@ export const ChecklistRepositoryLive = Layer.effect(
                     itemKey: checklistItems.itemKey,
                     required: checklistItems.required,
                     status: checklistItems.status,
-                    evidenceDocumentId:
-                      checklistItems.evidenceDocumentId,
+                    evidenceDocumentId: checklistItems.evidenceDocumentId,
                     position: checklistItems.position,
                   })
                   .from(checklistItems)
@@ -148,9 +138,7 @@ export const ChecklistRepositoryLive = Layer.effect(
                 let plannedState: ClaimState = claimRow.state;
 
                 if (plannedState === "MATCHED") {
-                  if (
-                    !canTransitionClaimState("MATCHED", "DOCS_CHECKED")
-                  ) {
+                  if (!canTransitionClaimState("MATCHED", "DOCS_CHECKED")) {
                     return {
                       kind: "conflict" as const,
                       current: plannedState,
@@ -163,10 +151,7 @@ export const ChecklistRepositoryLive = Layer.effect(
 
                 if (plannedState !== input.targetState) {
                   if (
-                    !canTransitionClaimState(
-                      plannedState,
-                      input.targetState,
-                    )
+                    !canTransitionClaimState(plannedState, input.targetState)
                   ) {
                     return {
                       kind: "conflict" as const,

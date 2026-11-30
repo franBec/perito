@@ -79,7 +79,7 @@ curl -fsS https://perito.pollito.tech/api/health
 Expected:
 
 ```json
-{"ok":true,"service":"perito"}
+{ "ok": true, "service": "perito" }
 ```
 
 Then:

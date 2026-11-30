@@ -15,7 +15,9 @@ export type EnqueueJobInput = {
 };
 
 export interface JobsRepositoryShape {
-  enqueue(input: EnqueueJobInput & { id: string }): Effect.Effect<Job, AppError>;
+  enqueue(
+    input: EnqueueJobInput & { id: string },
+  ): Effect.Effect<Job, AppError>;
   claimNext(input: {
     workerId: string;
     now: Date;

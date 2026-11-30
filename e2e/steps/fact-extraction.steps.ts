@@ -15,11 +15,8 @@ When("I open the first fact source", async ({ page }) => {
   );
 });
 
-Then(
-  "I see the citation quote {string}",
-  async ({ page }, quote: string) => {
-    await expect(
-      page.getByTestId("claim-facts").getByText(quote).first(),
-    ).toBeVisible();
-  },
-);
+Then("I see the citation quote {string}", async ({ page }, quote: string) => {
+  await expect(
+    page.getByTestId("claim-facts").getByText(quote).first(),
+  ).toBeVisible();
+});

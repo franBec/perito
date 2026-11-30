@@ -94,9 +94,7 @@ describe("claim trace export", () => {
     expect(exported.run.inputTokens).toBe(10);
     expect(exported.run.outputTokens).toBe(20);
     expect(exported.calls[0]?.inputTokens).toBe(10);
-    expect(exported.calls[0]?.model).toBe(
-      "deepseek/deepseek-v4.1-flash",
-    );
+    expect(exported.calls[0]?.model).toBe("deepseek/deepseek-v4.1-flash");
   });
 
   it("does not export prompt or response payloads", () => {

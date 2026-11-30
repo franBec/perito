@@ -108,7 +108,11 @@ export type SaveCoverageOutcomeInput = {
 };
 
 export type SaveCoverageResult =
-  | { applied: true; state: "COVERAGE_CHECKED" | "NEEDS_HUMAN"; version: number }
+  | {
+      applied: true;
+      state: "COVERAGE_CHECKED" | "NEEDS_HUMAN";
+      version: number;
+    }
   | {
       applied: false;
       reason: "NOT_READY" | "ALREADY_ASSESSED" | "ALREADY_PAST_COVERAGE";

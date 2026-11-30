@@ -85,12 +85,7 @@ export const ATLANTICA_AUTO_CHECKLIST = [
     label: "Vehicle registration",
     required: false,
     kinds: ["VEHICLE_REGISTRATION"],
-    filenameHints: [
-      "dua",
-      "vehicle registration",
-      "registro",
-      "certificado",
-    ],
+    filenameHints: ["dua", "vehicle registration", "registro", "certificado"],
     acceptedMimes: "PDF_OR_IMAGE",
     requiresText: false,
     allowMultiple: false,

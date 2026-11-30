@@ -1,7 +1,10 @@
 import { z } from "zod";
 
 export const citationSchema = z.object({
-  documentId: z.string().min(1).describe("The document id from the page block."),
+  documentId: z
+    .string()
+    .min(1)
+    .describe("The document id from the page block."),
   pageNumber: z
     .number()
     .int()
@@ -37,11 +40,7 @@ export function buildCitationPageIndex(
 }
 
 export function normalizeCitationText(text: string): string {
-  return text
-    .normalize("NFC")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+  return text.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 export function isQuoteInPageText(quote: string, pageText: string): boolean {

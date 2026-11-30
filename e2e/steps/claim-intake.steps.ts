@@ -19,12 +19,14 @@ When(
 );
 
 When("I attach the demo packet files", async ({ page }) => {
-  await page.locator('input[type="file"]').setInputFiles([
-    path.join(demoPacketDirectory, "policy.pdf"),
-    path.join(demoPacketDirectory, "damage-front.png"),
-    path.join(demoPacketDirectory, "damage-rear.png"),
-    path.join(demoPacketDirectory, "invoice.pdf"),
-  ]);
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles([
+      path.join(demoPacketDirectory, "policy.pdf"),
+      path.join(demoPacketDirectory, "damage-front.png"),
+      path.join(demoPacketDirectory, "damage-rear.png"),
+      path.join(demoPacketDirectory, "invoice.pdf"),
+    ]);
 });
 
 When("I attach an unsupported text file", async ({ page }) => {

@@ -44,17 +44,17 @@ adapters. Do not create a global `src/adapters` ring.
 
 ## Dependency rules
 
-| From | May depend on | Must not depend on |
-| --- | --- | --- |
-| `features/*/domain` | Zod, own domain | React, Next, Effect, Drizzle, DB, adapters |
-| `features/*/application` | domain, Effect, ports | React, Next, Drizzle, DB, adapters |
-| `features/*/adapters` | own ports, domain, DTOs, Drizzle, SDKs, `src/db`, `src/effect/services` | React, Next, `app`, other feature internals |
-| `features/*/ui` | feature public API, shared UI, React | DB, Drizzle, adapters |
-| `app` | feature public API, boundary wrappers, shared UI | DB, Drizzle, adapters |
-| `worker` | feature public API, `effect/runtime`, `lib` | `app`, DB, Drizzle, adapters |
-| `composition` | everything | nothing above it |
-| `db` | Drizzle, `lib/env` | features, app, components |
-| `effect` | shared services | features, adapters |
+| From                     | May depend on                                                           | Must not depend on                          |
+| ------------------------ | ----------------------------------------------------------------------- | ------------------------------------------- |
+| `features/*/domain`      | Zod, own domain                                                         | React, Next, Effect, Drizzle, DB, adapters  |
+| `features/*/application` | domain, Effect, ports                                                   | React, Next, Drizzle, DB, adapters          |
+| `features/*/adapters`    | own ports, domain, DTOs, Drizzle, SDKs, `src/db`, `src/effect/services` | React, Next, `app`, other feature internals |
+| `features/*/ui`          | feature public API, shared UI, React                                    | DB, Drizzle, adapters                       |
+| `app`                    | feature public API, boundary wrappers, shared UI                        | DB, Drizzle, adapters                       |
+| `worker`                 | feature public API, `effect/runtime`, `lib`                             | `app`, DB, Drizzle, adapters                |
+| `composition`            | everything                                                              | nothing above it                            |
+| `db`                     | Drizzle, `lib/env`                                                      | features, app, components                   |
+| `effect`                 | shared services                                                         | features, adapters                          |
 
 `dependency-cruiser` enforces the rules. Run `pnpm test:arch`.
 
@@ -317,7 +317,6 @@ last PDF becomes READY
   error. The job dead-letters and the worker loop survives.
 - The worker is local-only until Slice 16. Production facts stay pending until
   the Compose worker service exists.
-
 
 ## Policy match and the coverage clause map
 

@@ -29,23 +29,25 @@ function edgesFor(state: ClaimState): readonly ClaimState[] {
   return [...main, ...sides];
 }
 
-export const CLAIM_STATE_TRANSITIONS: Record<ClaimState, readonly ClaimState[]> =
-  {
-    RECEIVED: edgesFor("RECEIVED"),
-    TRIAGED: edgesFor("TRIAGED"),
-    MATCHED: edgesFor("MATCHED"),
-    DOCS_CHECKED: edgesFor("DOCS_CHECKED"),
-    DOCS_PENDING: edgesFor("DOCS_PENDING"),
-    READY: edgesFor("READY"),
-    COVERAGE_CHECKED: edgesFor("COVERAGE_CHECKED"),
-    FORM_FILLED: edgesFor("FORM_FILLED"),
-    AWAITING_APPROVAL: edgesFor("AWAITING_APPROVAL"),
-    SUBMITTED: edgesFor("SUBMITTED"),
-    CLOSED: edgesFor("CLOSED"),
-    NEEDS_HUMAN: edgesFor("NEEDS_HUMAN"),
-    RETRYING: edgesFor("RETRYING"),
-    DEAD: edgesFor("DEAD"),
-  };
+export const CLAIM_STATE_TRANSITIONS: Record<
+  ClaimState,
+  readonly ClaimState[]
+> = {
+  RECEIVED: edgesFor("RECEIVED"),
+  TRIAGED: edgesFor("TRIAGED"),
+  MATCHED: edgesFor("MATCHED"),
+  DOCS_CHECKED: edgesFor("DOCS_CHECKED"),
+  DOCS_PENDING: edgesFor("DOCS_PENDING"),
+  READY: edgesFor("READY"),
+  COVERAGE_CHECKED: edgesFor("COVERAGE_CHECKED"),
+  FORM_FILLED: edgesFor("FORM_FILLED"),
+  AWAITING_APPROVAL: edgesFor("AWAITING_APPROVAL"),
+  SUBMITTED: edgesFor("SUBMITTED"),
+  CLOSED: edgesFor("CLOSED"),
+  NEEDS_HUMAN: edgesFor("NEEDS_HUMAN"),
+  RETRYING: edgesFor("RETRYING"),
+  DEAD: edgesFor("DEAD"),
+};
 
 export function canTransitionClaimState(
   from: ClaimState,
