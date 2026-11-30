@@ -29,7 +29,7 @@ The app is deployed as a synthetic demo. No real client data.
 
 ## Status
 
-Claim intake, PDF text extraction, citation-backed fact extraction, policy match, the document checklist, the client email approval gate and the coverage pre-check work. What works today:
+Claim intake, PDF text extraction, citation-backed fact extraction, policy match, the document checklist, the client email approval gate, the coverage pre-check and the claim form fill work. What works today:
 
 - Next.js 16 App Router, Tailwind 4, shadcn dashboard shell.
 - Better Auth email/password login with a seeded demo advisor.
@@ -47,11 +47,13 @@ Claim intake, PDF text extraction, citation-backed fact extraction, policy match
 - Deterministic PT-PT client email draft, edit/approve/reject with a required reason, a mock outbox row written only after approval, and a simulated client reply that resumes the checklist to `READY`.
 - Citation-backed coverage pre-check with stored policy clause links, franquia and notification deadline, plus hard escalation rules for injury, unmatched policy, exclusions, low confidence, unsupported claim types, prompt injection and missing clauses.
 - Coverage and escalation cards on the claim page, always labelled "Pre-check for advisor review".
-- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email and the coverage pre-check.
+- Deterministic Atlântica claim form fill with `pdf-lib`: a committed AcroForm template, one filled PDF per claim, field-level provenance (extracted fact, policy record, client record, computed or advisor input) and a claim-scoped preview/download route.
+- Advisor input on the form card for the missing fields; the claim only reaches `FORM_FILLED` once every required field is present.
+- Playwright + `playwright-bdd` flows for login, claim detail, intake, extraction, fact extraction, policy match, the document checklist, the client email, the coverage pre-check and the claim form fill.
 - Production Dockerfile, Compose stack and Coolify deploy workflow.
 - English UI, PT-PT client communications.
 
-Next: form fill, submission, traces and evals.
+Next: submission, traces and evals.
 
 ## Tech stack
 
@@ -171,11 +173,13 @@ Implemented domain tables:
 - `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`
 - `extractions`, `policy_clauses`, `checklist_items`
 - `approvals`, `outbox`
+- `coverage_assessments`, `coverage_assessment_clauses`, `escalations`
+- `form_fields`
 - `agent_runs`, `agent_steps`, `llm_calls`, `jobs`
 
 Planned domain tables:
 
-- `tool_calls`, `submissions`, `escalations`, `memories`
+- `tool_calls`, `submissions`, `memories`
 - `eval_runs`, `eval_cases`, `eval_results`
 
 Auth tables are generated in `src/db/auth-schema.ts`. Do not hand-edit them; regenerate with `pnpm auth:generate` after changing the Better Auth config.

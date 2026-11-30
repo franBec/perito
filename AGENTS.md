@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. Form fill is next. The worker is local-only until Slice 16 adds the Compose service.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission is next. The worker is local-only until Slice 16 adds the Compose service.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -260,6 +260,26 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - The clean demo path is the BDD coverage flow: load packet, approve email, simulate reply, then `COVERAGE_CHECKED` with a 4.2 citation. Injury, exclusion and no-clause cases are worker-smoke direct `READY` claims. The demo packet stays four files and `MAX_PACKET_FILES` stays 4.
 - `FixtureLlm` supports `coverage_assessment`. It returns `COVERED` with the franchise/deadline/coverage clauses, or `NOT_COVERED` with clause 6.1 when the claim description mentions driving without a licence. It also detects an explicit `Lesão: Sim` line for facts.
 
+## Claim form and provenance notes
+
+- The form fill is deterministic and lives in `features/claims/domain/claim-form.ts` plus a `pdf-lib` adapter. `fill_claim_form` is not an LLM tool: no prompt, no `agent_runs` row, no model call, no cost. Values come from the cited extraction, the stored policy and client records, or a previous advisor edit.
+- Template: `scripts/build-claim-form.ts` writes `assets/claim-form/atlantica-auto-claim-form.pdf`; regenerate it with `pnpm claim-form:template` and commit the file. The AcroForm field names, the template version (`atlantica-auto-claim-form/v1`) and the field config share one source of truth in `domain/claim-form.ts`. The template PDF metadata subject carries the version; a mismatch fails the step.
+- Job: `fill-claim-form`, payload `{ claimId }`, `maxAttempts` 3. First key `fill-claim-form:{claimId}` inserted by `saveCoverageOutcome` in the same transaction as `READY -> COVERAGE_CHECKED`. Advisor input uses `fill-claim-form:{claimId}:input:{fingerprint}`. Manual regenerate uses `fill-claim-form:{claimId}:manual:{uuid}`. No enqueue-after-commit path.
+- States: the step runs only from `COVERAGE_CHECKED` or `FORM_FILLED`. Missing required fields write the PDF and the field rows and leave the claim at `COVERAGE_CHECKED`, so `FORM_FILLED` cannot be reached with an incomplete form. `AWAITING_APPROVAL` and later skip as `ALREADY_PAST_FORM`.
+- Precedence per field: advisor edit, then the cited extraction, then the policy/client record, then a computed value. A field with no value is `source = ADVISOR_INPUT` and required fields in that state block `FORM_FILLED` and submission.
+- `form_fields` is claim-scoped, unique on `(claim_id, field_key)`, delete-and-replace on each fill, and snapshots `label`, `template_field`, `required`, `position` and `template_version`. Citation columns point at the fact document and page. `updated_by` records the advisor edit and survives a refill.
+- The generated PDF is one `documents` row per claim with `kind = CLAIM_FORM` (partial unique index), a stable id and the stable storage key `{claimId}/claim-form.pdf`. Regeneration updates that row; never delete it, because `checklist_items` evidence cascades on delete.
+- The fill transaction writes the document row, the field rows, the `CLAIM_FORM` checklist item to `PRESENT` with the generated document as evidence, the guarded `COVERAGE_CHECKED -> FORM_FILLED` transition when every required field is present, and the `CLAIM_FORM_FILLED` event. No `DOCUMENTS_CHECKED` event: `check-documents` is not re-run after `READY`.
+- Failure: a terminal fill error writes `CLAIM_FORM_FAILED` (actor `worker`) and fails the job terminal. The claim stays `COVERAGE_CHECKED`; the card shows the error and a retry. Never crash the worker.
+- Files are written before the transaction. The storage key is stable, so a failed transaction leaves readable bytes that the next run rewrites. Do not remove the file on a regeneration failure.
+- The file route is `GET /api/claims/[id]/documents/[documentId]/file`, authenticated, `runtime = "nodejs"`, `inline` by default and `attachment` with `?download=1`, `no-store`, `nosniff`. It serves only `kind = CLAIM_FORM`; uploaded packet files stay unserved. Any other document id is a 404 problem response.
+- `documents` for the generated form is `extraction_status = READY`, `page_count = 1` with no `document_pages`, and no extraction job. `claim-facts-repository.loadForExtraction` excludes `CLAIM_FORM` so a generated form never becomes model evidence.
+- The form card sits after the coverage card and before the escalation card. States: `NONE`, `PENDING`, `NEEDS_INPUT`, `FILLED`, `FAILED`. It is a route-local client island; the server page passes the `ClaimFormView` DTO. Field citations link to the document route.
+- The clean demo packet has no event date, event time or event place (the fixture fills only policy number, insured, plate, description and injury, and the reply PDF is not re-extracted). The demo therefore fills the PDF with those fields marked as advisor input and stays at `COVERAGE_CHECKED` until the advisor completes them. Do not add a fifth demo file, raise `MAX_PACKET_FILES`, or invent a date from the policy period.
+- The PDF is PT-PT and the card is English. `pdf-lib` standard fonts are WinAnsi: sanitize extracted text (`—`, `’`, `“”`) or the fill throws. Multiline fields do not auto-wrap; the adapter wraps by measured width.
+- Coverage, client email and checklist BDD scenarios still end at `COVERAGE_CHECKED` because the demo inputs are missing. `@flow:form-fill` completes the inputs and ends at `FORM_FILLED`.
+- Unit tests cover the pure mapping, the committed template contract and the fill/flatten adapter with no network. Worker smoke covers the fill, the advisor-input completion, the idempotent rerun and the claim-scoped file lookup.
+
 ## Effect notes
 
 - Effect 4 uses `Context.Service`, not `Context.Tag`.
@@ -303,7 +323,7 @@ A second seeded case escalates on injury.
 
 ## Data model
 
-Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `agent_runs`, `agent_steps`, `llm_calls`.
+Implemented domain tables: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `form_fields`, `agent_runs`, `agent_steps`, `llm_calls`.
 
 Planned domain tables: `tool_calls`, `submissions`, `memories`, `eval_runs`, `eval_cases`, `eval_results`.
 
@@ -429,6 +449,14 @@ Full process: `docs/pr-workflow.md`.
 - The coverage card status is not just the model verdict. A failed run is `FAILED`, an open escalation is `ESCALATED`, then the verdict. A low-confidence `COVERED` assessment must not show a clean "Covered" badge.
 - `client-email.feature` now ends at `Coverage checked`, not `Ready`. The worker-smoke clean and reply cases also end at `COVERAGE_CHECKED`. Do not assert the transient `READY` after the reply.
 - Slice 9 injury and exclusion cases are worker-smoke direct `READY` claims. Do not add a fifth demo file or a demo-case selector; that is Slice 14/15 work.
+- The claim form fill writes no `agent_runs` row. `agent_runs.kind` still has `CLAIM_FACTS`, `POLICY_CLAUSES` and `COVERAGE`; do not add a fourth value for a deterministic step.
+- Never delete the generated `CLAIM_FORM` document row: `checklist_items` evidence uses `ON DELETE cascade`, so a delete would remove the checklist item. Regeneration updates the row in place.
+- `documents_claim_claim_form_uq` is a partial unique index; the predicate must stay unqualified `kind = 'CLAIM_FORM'`, or Postgres rejects the migration.
+- The generated form uses the stable storage key `{claimId}/claim-form.pdf` through the optional `DocumentStorage.save({ storageKey })` argument. Other callers must keep the id-derived key.
+- `pdf-lib` standard fonts are WinAnsi. Sanitize extracted text before `setText`; an em dash or a curly quote throws and the job dead-letters. Multiline fields do not wrap on their own.
+- `pnpm claim-form:template` rewrites the committed PDF. Keep the diff limited to `assets/claim-form` and bump `CLAIM_FORM_TEMPLATE_VERSION` when a field changes.
+- The claim form file route serves only `kind = CLAIM_FORM`. Do not widen it to packet uploads; uploads are never served.
+- The demo claim form stays at `COVERAGE_CHECKED` until the advisor supplies the event date and place. Do not derive them from the policy period or add a packet file to make the demo reach `FORM_FILLED` by itself.
 
 - `pnpm-workspace.yaml` allows the `esbuild` build script. Without it, `tsx`, `vitest` and `drizzle-kit` fail.
 - `scripts/seed.ts` must call `client.end()` or the process hangs.

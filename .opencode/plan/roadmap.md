@@ -61,15 +61,17 @@ Done:
 - Citation-backed coverage pre-check: `assess-coverage`, `coverage/v1`, `coverage_assessments` plus clause roles, `escalations`, hard rules for injury, exclusion, unmatched policy, unsupported claim type, prompt injection, low confidence and missing clauses.
 - Coverage and escalation cards on the claim page, always labelled for advisor review.
 - BDD flow `@flow:coverage`; worker smoke covers the clean covered case, injury, exclusion, no-clause and repeated-job paths.
+- Deterministic Atlântica claim form fill: committed `pdf-lib` AcroForm template, `form_fields` provenance, `CLAIM_FORM` document with a claim-scoped file route, advisor input for missing required fields, and `COVERAGE_CHECKED -> FORM_FILLED` only when the form is complete.
+- BDD flow `@flow:form-fill`; worker smoke covers the fill, the advisor-input completion, the idempotent rerun and the claim-scoped file lookup.
 
 Not done:
 
-- Form fill and submission.
+- Submission and receipt.
 - Trace viewer, evals, handover queue.
 - Live Coolify deployment verification and submission video.
 - Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 10 — Claim form template and fill with provenance**.
+Next: **Slice 11 — Submission, idempotency, forced retry, receipt**.
 
 ## Locked decisions
 
@@ -144,7 +146,7 @@ Rules:
 
 Auth tables already exist: `user`, `session`, `account`, `verification`.
 
-Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `agent_runs`, `agent_steps`, `llm_calls`.
+Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `approvals`, `outbox`, `coverage_assessments`, `coverage_assessment_clauses`, `escalations`, `form_fields`, `agent_runs`, `agent_steps`, `llm_calls`.
 
 Domain tables to add:
 
@@ -168,7 +170,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 7 — Document checklist and missing-doc detection
 - [x] Slice 8 — Client email draft, approval, mock outbox, reply resume
 - [x] Slice 9 — Coverage opinion and escalation rules
-- [ ] Slice 10 — Claim form template and fill with provenance
+- [x] Slice 10 — Claim form template and fill with provenance
 - [ ] Slice 11 — Submission, idempotency, forced retry, receipt
 - [ ] Slice 12 — Case timeline, trace viewer, audit chain
 - [ ] Slice 13 — Evals dataset, runner, metrics, dashboard
@@ -454,6 +456,8 @@ Acceptance met: `pnpm verify`, `pnpm test:worker` (16/16) and `pnpm test:bdd` pa
 
 ### Slice 10 — Claim form template and fill with provenance
 
+Status: done. Migration `drizzle/0010_thankful_overlord.sql`.
+
 Goal: produce a filled Atlântica claim form PDF.
 
 Build:
@@ -465,12 +469,7 @@ Build:
 - Case page: PDF preview, field list with source links, download button.
 - Editable fields before submission.
 
-Acceptance:
-
-- Demo case produces a readable filled PDF.
-- Every filled field has a source or is marked “advisor input”.
-- Missing required field blocks submission and asks for input.
-- `pdf-lib` fill test passes without network.
+Acceptance met: `pnpm verify`, `pnpm test:worker` (20/20) and `pnpm test:bdd` pass. `@flow:form-fill` covers the clean demo packet through email approval, the simulated reply and coverage, the pre-filled form with cited provenance, the two advisor inputs, `FORM_FILLED` and the served PDF. The template is `assets/claim-form/atlantica-auto-claim-form.pdf`, rebuilt with `pnpm claim-form:template`, and its metadata carries `atlantica-auto-claim-form/v1`. `fill_claim_form` is deterministic: no prompt, no `agent_runs` row, no model call. `form_fields` stores per-field provenance and advisor edits; the generated document is one `CLAIM_FORM` row per claim and `GET /api/claims/[id]/documents/[documentId]/file` serves only that kind. Missing required fields keep the claim at `COVERAGE_CHECKED`; the form reaches `FORM_FILLED` when the advisor completes them. The demo packet stays four files and `MAX_PACKET_FILES` stays 4.
 
 ### Slice 11 — Submission, idempotency, forced retry, receipt
 
@@ -722,7 +721,7 @@ pnpm test:e2e
 
 - Keep `OPENROUTER_API_KEY` in local `.env` for live demo runs. BDD and CI never need it.
 - Prompt versions `claim-facts/v1`, `policy-clauses/v1` and `coverage/v1` are documented in `docs/architecture.md` and `AGENTS.md`. Bump them when the prompts change.
-- Generate the Atlântica claim form template when Slice 10 lands.
+- The claim form template version is `atlantica-auto-claim-form/v1`; regenerate with `pnpm claim-form:template` when a field changes.
 - Write `docs/coolify.md` when Slice 16 starts.
 - Keep the demo password out of the repo; put it in the submission email and Coolify env.
 
