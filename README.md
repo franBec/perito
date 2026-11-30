@@ -5,7 +5,7 @@
 An AI operator for an insurance advisor: upload an auto claim packet and Perito reads it, extracts the facts with page citations, checks the policy, finds the missing document, drafts the client email, pre-checks coverage against policy clauses, fills the claim form with field-level provenance, and files the claim through a mock insurer gateway. It stops for a human before anything leaves the desk.
 
 **[Live demo →](https://perito.pollito.tech)** · `demo@perito.pt` / `PASS123`
-**Walkthrough video (1:45):** {{VIDEO_URL}}
+**Walkthrough video (1:13):** {{VIDEO_URL}}
 
 Built for the **FRANK Winter 2026 hackathon**, Software Engineer challenge.
 
