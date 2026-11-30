@@ -90,6 +90,16 @@ describe("fixture llm", () => {
       confidence: 0,
       citation: null,
     });
+    expect(facts.eventPlace).toEqual({
+      value: null,
+      confidence: 0,
+      citation: null,
+    });
+    expect(facts.counterparty).toEqual({
+      value: null,
+      confidence: 0,
+      citation: null,
+    });
     expect(facts.injury).toEqual({
       value: null,
       confidence: 0,
@@ -313,6 +323,42 @@ describe("fixture coverage assessment", () => {
         }),
       ),
     ).toThrow();
+  });
+});
+
+describe("fixture extended facts", () => {
+  it("reads NIF, event date, event place and counterparty from explicit labels", () => {
+    const facts = claimFactsSchema.parse(
+      generateFixtureFacts({
+        documents: [
+          {
+            id: "doc-statement",
+            filename: "declaracao-amigavel.pdf",
+            pages: [
+              {
+                pageNumber: 1,
+                text: [
+                  "Declaração Amigável",
+                  "NIF: [[NIF_1]]",
+                  "Data do sinistro: 2026-01-12",
+                  "Local do sinistro: Avenida da Liberdade, Lisboa",
+                  "Opositor: João Pereira",
+                  "Lesão: Não",
+                  "Descrição: Colisão traseira.",
+                ].join("\n"),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(facts.nif.value).toBe("[[NIF_1]]");
+    expect(facts.nif.citation?.quote).toBe("NIF: [[NIF_1]]");
+    expect(facts.eventDate.value).toBe("2026-01-12");
+    expect(facts.eventPlace.value).toBe("Avenida da Liberdade, Lisboa");
+    expect(facts.counterparty.value).toBe("João Pereira");
+    expect(facts.injury.value).toBe(false);
   });
 });
 

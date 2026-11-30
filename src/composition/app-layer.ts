@@ -13,6 +13,7 @@ import { CoverageRepositoryLive } from "@/features/claims/adapters/persistence/c
 import { PolicyClausesRepositoryLive } from "@/features/claims/adapters/persistence/policy-clauses-repository";
 import { PolicyMatchRepositoryLive } from "@/features/claims/adapters/persistence/policy-match-repository";
 import { SubmissionRepositoryLive } from "@/features/claims/adapters/persistence/submission-repository";
+import { EvalRepositoryLive } from "@/features/evals/adapters/persistence/eval-repository";
 import { PdfLibClaimFormFillerLive } from "@/features/claims/adapters/pdf/pdf-lib-claim-form-filler";
 import { LocalDocumentStorageLive } from "@/features/claims/adapters/storage/local-document-storage";
 import { assertSupportedEmailGateway } from "@/features/email";
@@ -49,6 +50,7 @@ export const AppLayer = Layer.mergeAll(
   ClaimFormRepositoryLive.pipe(Layer.provide(DbLive)),
   ApprovalRepositoryLive.pipe(Layer.provide(DbLive)),
   SubmissionRepositoryLive.pipe(Layer.provide(DbLive)),
+  EvalRepositoryLive.pipe(Layer.provide(DbLive)),
   JobsRepositoryLive.pipe(Layer.provide(DbLive)),
   LocalDocumentStorageLive,
   FileDemoPacketSourceLive,

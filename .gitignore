@@ -43,6 +43,9 @@ yarn-error.log*
 # local uploads
 /uploads
 
+# generated eval fixtures
+/assets/evals/fixtures
+
 # vercel
 .vercel
 

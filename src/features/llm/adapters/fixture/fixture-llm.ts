@@ -210,12 +210,12 @@ export function generateFixtureFacts(
   return {
     policyNumber: stringField(metadata, "Número de apólice:"),
     insuredName: stringField(metadata, "Segurada:"),
-    nif: MISSING,
+    nif: stringField(metadata, "NIF:"),
     plate: plateHit === null ? MISSING : found(plateHit.placeholder, plateHit),
-    eventDate: MISSING,
-    eventPlace: MISSING,
+    eventDate: stringField(metadata, "Data do sinistro:"),
+    eventPlace: stringField(metadata, "Local do sinistro:"),
     description: stringField(metadata, "Descrição:"),
-    counterparty: MISSING,
+    counterparty: stringField(metadata, "Opositor:"),
     injury: injuryField(metadata),
   };
 }

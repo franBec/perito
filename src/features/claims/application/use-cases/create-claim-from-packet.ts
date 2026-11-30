@@ -10,6 +10,7 @@ import {
   sniffUploadMime,
   type UploadMime,
 } from "../../domain/document";
+import type { ClaimType } from "../../domain/claim";
 import { ClaimsRepository } from "../ports/claims-repository";
 import {
   DocumentStorage,
@@ -35,6 +36,8 @@ export const createClaimFromPacket = Effect.fn("createClaimFromPacket")(
     limits: UploadLimits;
     actor: string;
     now: Date;
+    claimType?: ClaimType;
+    isEval?: boolean;
   }): Effect.fn.Return<
     { id: string },
     AppError,
@@ -246,7 +249,8 @@ export const createClaimFromPacket = Effect.fn("createClaimFromPacket")(
       .createWithDocuments({
         claim: {
           id: claimId,
-          claimType: "AUTO_COLLISION",
+          claimType: input.claimType ?? "AUTO_COLLISION",
+          isEval: input.isEval ?? false,
           summary: emailSubject,
           now: input.now,
         },

@@ -182,6 +182,7 @@ export const ClaimsRepositoryLive = Layer.effect(
                 id: claims.id,
                 state: claims.state,
                 summary: claims.summary,
+                isEval: claims.isEval,
                 policyId: claims.policyId,
                 policyMatchMethod: claims.policyMatchMethod,
                 clientName: clients.name,
@@ -999,6 +1000,7 @@ export const ClaimsRepositoryLive = Layer.effect(
               state: row.state,
               stateLabel: claimStateLabel(row.state),
               summary: row.summary,
+              isEval: row.isEval,
               client,
               policy,
               policyMatch,
@@ -1247,6 +1249,7 @@ export const ClaimsRepositoryLive = Layer.effect(
                 createdAt: claims.createdAt,
               })
               .from(claims)
+              .where(eq(claims.isEval, false))
               .orderBy(desc(claims.createdAt), desc(claims.id));
 
             return rows.map((row) => ({
@@ -1267,6 +1270,7 @@ export const ClaimsRepositoryLive = Layer.effect(
               await tx.insert(claims).values({
                 id: input.claim.id,
                 claimType: input.claim.claimType,
+                isEval: input.claim.isEval,
                 state: "RECEIVED",
                 summary: input.claim.summary,
                 version: 1,
