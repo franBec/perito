@@ -525,6 +525,68 @@ worker: assess-coverage
   `COVERAGE_CHECKED` with a franchise citation. Injury, exclusion and no-clause
   cases are worker-smoke direct `READY` claims.
 
+## Claim form fill and provenance
+
+The form is filled by deterministic rules from the case record, then reviewed
+by a human. `fill_claim_form` is not an LLM tool.
+
+```text
+assess-coverage -> COVERED
+  -> saveCoverageOutcome (same tx): run, assessment, READY -> COVERAGE_CHECKED,
+     events, fill-claim-form job
+worker: fill-claim-form
+  -> build fields: advisor edit > cited fact > policy/client record > computed
+  -> load the committed AcroForm template
+  -> pdf-lib fills, wraps and flattens
+  -> DocumentStorage writes {claimId}/claim-form.pdf
+  -> one tx: documents(CLAIM_FORM), form_fields, checklist CLAIM_FORM PRESENT,
+     COVERAGE_CHECKED -> FORM_FILLED when every required field is present,
+     CLAIM_FORM_FILLED
+  -> claim detail: form card with provenance, advisor inputs, PDF preview
+  -> advisor saves missing fields
+  -> one tx: form_fields(ADVISOR_INPUT), CLAIM_FORM_INPUT_SAVED, refill job
+  -> worker: regenerate the same document, FORM_FILLED
+  -> GET /api/claims/[id]/documents/[documentId]/file
+```
+
+- The field config and the pure mapping live in
+  `features/claims/domain/claim-form.ts`. `pdf-lib` stays in
+  `adapters/pdf`, and the committed template is read by
+  `adapters/demo/file-claim-form-template.ts`. Application code never touches
+  the filesystem or `pdf-lib`.
+- Precedence per field is advisor edit, cited extraction, stored policy or
+  client record, computed value. A required field with no value is an advisor
+  input and keeps the claim at `COVERAGE_CHECKED`; `FORM_FILLED` means the form
+  is complete. `AWAITING_APPROVAL` and later skip as `ALREADY_PAST_FORM`.
+- `form_fields` is claim-scoped, unique on `(claim_id, field_key)`,
+  delete-and-replace on each fill, and snapshots label, template field,
+  required flag, position, template version and the advisor who edited it. Fact
+  sources keep the document, page and quote for the citation link.
+- The template is `assets/claim-form/atlantica-auto-claim-form.pdf`, generated
+  by `pnpm claim-form:template`. Its metadata subject carries
+  `atlantica-auto-claim-form/v1`; the filler rejects a different version or a
+  field set that does not match the config. Values are sanitized for the
+  WinAnsi standard font; multiline fields are wrapped by measured width.
+- One generated document per claim: `kind = CLAIM_FORM`, stable id, stable
+  storage key, `extraction_status = READY` and no page rows. Regeneration
+  updates the row because checklist evidence cascades on delete.
+- The fill transaction also marks the optional `CLAIM_FORM` checklist item
+  `PRESENT` with the generated document as evidence. It does not re-run
+  `check-documents`, which only accepts `MATCHED`, `DOCS_CHECKED` and
+  `DOCS_PENDING`.
+- A terminal failure writes `CLAIM_FORM_FAILED`, keeps the claim at
+  `COVERAGE_CHECKED` and dead-letters the job. No `agent_runs` row exists for
+  this step; the case events are the audit record.
+- The claim-scoped file route is authenticated, serves only `kind = CLAIM_FORM`
+  with `inline` or `attachment` disposition and `no-store`. Packet uploads stay
+  unserved.
+- The form card sits after the coverage card. States are `NONE`, `PENDING`,
+  `NEEDS_INPUT`, `FILLED` and `FAILED`. The card is a route-local client island
+  and the server page passes the `ClaimFormView` DTO.
+- The demo packet has no event date or place, so the clean flow fills the PDF
+  and stops at `COVERAGE_CHECKED` with two advisor inputs. `@flow:form-fill`
+  completes them and reaches `FORM_FILLED`. The demo packet stays four files.
+
 ## Tests
 
 - `pnpm test:unit`: pure domain logic, adapter mapping, retry classification.

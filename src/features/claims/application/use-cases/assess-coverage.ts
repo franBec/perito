@@ -189,6 +189,7 @@ export const assessCoverage = Effect.fn("assessCoverage")(
           assignedTo: null,
           createdAt: now,
         },
+        followUpJobs: [],
         event: {
           id: randomUUID(),
           type: "COVERAGE_ESCALATED",
@@ -311,6 +312,7 @@ export const assessCoverage = Effect.fn("assessCoverage")(
           assignedTo: null,
           createdAt: finishedAt,
         },
+        followUpJobs: [],
         event: {
           id: randomUUID(),
           type: "COVERAGE_FAILED",
@@ -412,6 +414,17 @@ export const assessCoverage = Effect.fn("assessCoverage")(
               createdAt: finishedAt,
             }
           : null,
+      followUpJobs:
+        verdictRule.kind === "PROCEED"
+          ? [
+              {
+                id: randomUUID(),
+                step: "fill-claim-form" as const,
+                payload: { claimId: input.claimId },
+                idempotencyKey: `fill-claim-form:${input.claimId}`,
+              },
+            ]
+          : [],
       event: {
         id: randomUUID(),
         type:

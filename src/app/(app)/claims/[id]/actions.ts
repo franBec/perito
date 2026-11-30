@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 
 import {
   approveClientEmail,
+  regenerateClaimForm,
   rejectClientEmail,
+  saveClaimFormInputs,
   simulateClientReply,
 } from "@/features/claims";
 import { runAction } from "@/lib/action";
@@ -75,6 +77,47 @@ export async function simulateClientReplyAction(input: {
         maxFileBytes: env.UPLOAD_MAX_FILE_BYTES,
         maxTotalBytes: env.UPLOAD_MAX_TOTAL_BYTES,
       },
+    }),
+  );
+
+  if (result.ok) {
+    revalidatePath(`/claims/${input.claimId}`);
+  }
+
+  return result;
+}
+
+export async function saveClaimFormInputsAction(input: {
+  claimId: string;
+  values: Record<string, string>;
+}) {
+  const session = await requireSession();
+
+  const result = await runAction(
+    saveClaimFormInputs({
+      claimId: input.claimId,
+      values: input.values,
+      actor: session.user.email,
+      now: new Date(),
+    }),
+  );
+
+  if (result.ok) {
+    revalidatePath(`/claims/${input.claimId}`);
+  }
+
+  return result;
+}
+
+export async function regenerateClaimFormAction(input: {
+  claimId: string;
+}) {
+  await requireSession();
+
+  const result = await runAction(
+    regenerateClaimForm({
+      claimId: input.claimId,
+      now: new Date(),
     }),
   );
 

@@ -82,6 +82,13 @@ export type CoverageEscalationInput = {
   createdAt: Date;
 };
 
+export type CoverageFollowUpJob = {
+  id: string;
+  step: "fill-claim-form";
+  payload: { claimId: string };
+  idempotencyKey: string;
+};
+
 export type SaveCoverageOutcomeInput = {
   claimId: string;
   targetState: "COVERAGE_CHECKED" | "NEEDS_HUMAN";
@@ -91,6 +98,7 @@ export type SaveCoverageOutcomeInput = {
   calls: AgentLlmCallRecord[];
   assessment: CoverageAssessmentInput | null;
   escalation: CoverageEscalationInput | null;
+  followUpJobs: CoverageFollowUpJob[];
   event: {
     id: string;
     type: "COVERAGE_ASSESSED" | "COVERAGE_ESCALATED" | "COVERAGE_FAILED";

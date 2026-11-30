@@ -190,6 +190,9 @@ export const documents = pgTable(
   (table) => [
     index("documents_claim_id_idx").on(table.claimId),
     unique("documents_claim_id_id_unique").on(table.claimId, table.id),
+    uniqueIndex("documents_claim_claim_form_uq")
+      .on(table.claimId)
+      .where(sql`kind = 'CLAIM_FORM'`),
   ],
 );
 
