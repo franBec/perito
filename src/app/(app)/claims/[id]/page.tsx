@@ -23,6 +23,8 @@ import { runQuery } from "@/lib/query";
 import { ClaimFactsTable } from "./claim-facts-table";
 import { ChecklistCard } from "./checklist-card";
 import { ClientEmailCard } from "./client-email-card";
+import { CoverageCard } from "./coverage-card";
+import { EscalationCard } from "./escalation-card";
 import { PolicyCard } from "./policy-card";
 import { TraceCard } from "./trace-card";
 
@@ -400,6 +402,17 @@ export default async function ClaimDetailPage({
             item.key === "FRIENDLY_STATEMENT" && item.status === "PRESENT",
         )}
       />
+
+      <CoverageCard
+        claimId={claim.id}
+        state={claim.state}
+        policy={claim.policy}
+        coverage={claim.coverage}
+      />
+
+      {claim.escalation !== null ? (
+        <EscalationCard escalation={claim.escalation} />
+      ) : null}
 
       <ExtractedFacts
         claimId={claim.id}

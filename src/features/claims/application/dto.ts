@@ -16,6 +16,13 @@ import type {
   PolicyClausesStatus,
 } from "../domain/policy-clauses";
 import type {
+  ClaimCoverageStatus,
+  CoverageClauseRole,
+  CoverageVerdict,
+  EscalationReason,
+  EscalationStatus,
+} from "../domain/coverage";
+import type {
   PolicyMatchDetail,
   PolicyMatchMethod,
 } from "../domain/policy-match";
@@ -129,6 +136,40 @@ export type ClaimEmailView = {
   skippedReason: "NO_MISSING_ITEMS" | "NO_RECIPIENT" | null;
 };
 
+export type ClaimCoverageCitationView = {
+  clauseRef: string;
+  title: string;
+  coverageTopic: CoverageTopic;
+  role: CoverageClauseRole;
+  pageNumber: number;
+  quote: string;
+  documentId: string;
+  documentFilename: string;
+};
+
+export type ClaimCoverageView = {
+  status: ClaimCoverageStatus;
+  verdict: CoverageVerdict | null;
+  summary: string | null;
+  confidence: number | null;
+  notificationDeadline: string | null;
+  franchiseCitation: ClaimCoverageCitationView | null;
+  deadlineCitation: ClaimCoverageCitationView | null;
+  citations: ClaimCoverageCitationView[];
+  error: string | null;
+  assessedAt: Date | null;
+};
+
+export type ClaimEscalationView = {
+  id: string;
+  reason: EscalationReason;
+  detail: string | null;
+  status: EscalationStatus;
+  assignedTo: string | null;
+  createdAt: Date;
+  runId: string | null;
+};
+
 export type ClaimDetail = {
   id: string;
   state: ClaimState;
@@ -140,6 +181,8 @@ export type ClaimDetail = {
   policyClauses: ClaimPolicyClausesView;
   checklist: ClaimChecklistView;
   email: ClaimEmailView;
+  coverage: ClaimCoverageView;
+  escalation: ClaimEscalationView | null;
   documents: ClaimDocument[];
   facts: ClaimFactView[];
   runs: ClaimRunView[];

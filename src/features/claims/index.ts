@@ -3,6 +3,8 @@ export type {
   ClaimChecklistEvidence,
   ClaimChecklistItemView,
   ClaimChecklistView,
+  ClaimCoverageCitationView,
+  ClaimCoverageView,
   ClaimDetail,
   ClaimDetailClient,
   ClaimDetailPolicy,
@@ -10,6 +12,7 @@ export type {
   ClaimEmailOutboxView,
   ClaimEmailStatus,
   ClaimEmailView,
+  ClaimEscalationView,
   ClaimFactCitationView,
   ClaimFactView,
   ClaimPolicyClausesView,
@@ -23,6 +26,7 @@ export type {
   PolicyClauseView,
 } from "./application/dto";
 export { approveClientEmail } from "./application/use-cases/approve-client-email";
+export { assessCoverage } from "./application/use-cases/assess-coverage";
 export { checkDocuments } from "./application/use-cases/check-documents";
 export { createClaimFromPacket } from "./application/use-cases/create-claim-from-packet";
 export { createDemoClaim } from "./application/use-cases/create-demo-claim";
@@ -72,6 +76,23 @@ export {
   checklistItemStatusLabel,
   type ChecklistItemStatus,
 } from "./domain/checklist";
+export {
+  COVERAGE_CLAUSE_ROLES,
+  COVERAGE_VERDICTS,
+  ESCALATION_REASONS,
+  ESCALATION_REASON_LABELS,
+  ESCALATION_STATUSES,
+  coverageClauseRoleLabel,
+  coverageVerdictLabel,
+  escalationReasonLabel,
+  escalationStatusLabel,
+  coverageAssessmentSchema,
+  type ClaimCoverageStatus,
+  type CoverageClauseRole,
+  type CoverageVerdict,
+  type EscalationReason,
+  type EscalationStatus,
+} from "./domain/coverage";
 export {
   COVERAGE_TOPICS,
   coverageTopicLabel,
