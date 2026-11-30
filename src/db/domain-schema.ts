@@ -165,6 +165,7 @@ export const claims = pgTable(
     }),
     state: claimStateEnum("state").default("RECEIVED").notNull(),
     claimType: claimTypeEnum("claim_type").notNull(),
+    isEval: boolean("is_eval").default(false).notNull(),
     summary: text("summary"),
     policyMatchMethod: text("policy_match_method"),
     version: integer("version").default(1).notNull(),
@@ -177,6 +178,7 @@ export const claims = pgTable(
     index("claims_client_id_idx").on(table.clientId),
     index("claims_policy_id_idx").on(table.policyId),
     index("claims_state_idx").on(table.state),
+    index("claims_is_eval_created_at_idx").on(table.isEval, table.createdAt),
   ],
 );
 
