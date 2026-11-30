@@ -1,7 +1,7 @@
 import "dotenv/config";
 
-import { randomUUID } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { and, eq } from "drizzle-orm";
@@ -50,14 +50,18 @@ const {
   llmCalls,
   outbox,
   policyClauses,
+  submissions,
 } = await import("../src/db/schema");
 const { runEffect } = await import("../src/effect/runtime");
 const { enqueueJob } = await import("../src/features/jobs");
 const {
   approveClientEmail,
+  approveSubmission,
   createClaimFromPacket,
   getClaimFormFile,
   rejectClientEmail,
+  rejectSubmission,
+  requestSubmissionApproval,
   saveClaimFormInputs,
   simulateClientReply,
   transitionClaim,
@@ -1804,6 +1808,571 @@ async function coverageEscalatesWhenClausesAreMissing() {
   assert(assessment === undefined, "the no-clause case wrote an assessment");
 }
 
+const CLAIM_FORM_TEMPLATE = path.resolve(
+  "assets",
+  "claim-form",
+  "atlantica-auto-claim-form.pdf",
+);
+
+let submissionSmokeClaimId: string | null = null;
+
+async function createFormFilledClaimForSmoke(
+  emailSubject: string,
+): Promise<string> {
+  const claimId = await createCompletePacketForSmoke(emailSubject);
+
+  await drainWorker("smoke-submission-form");
+
+  const saved = await runEffect(
+    saveClaimFormInputs({
+      claimId,
+      values: {
+        eventDateTime: "2026-01-12 14:30",
+        eventPlace: "Avenida da Liberdade, Lisboa",
+      },
+      actor: "smoke-advisor@perito.pt",
+      now: new Date(),
+    }),
+  );
+
+  assert(saved.status === "QUEUED", `expected QUEUED, got ${saved.status}`);
+
+  await drainWorker("smoke-submission-form-inputs");
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+
+  assert(
+    claimRow?.state === "FORM_FILLED",
+    `expected FORM_FILLED, got ${claimRow?.state}`,
+  );
+
+  return claimId;
+}
+
+async function createAwaitingSubmissionClaim(input: {
+  policyId: string | null;
+  writeForm: boolean;
+}): Promise<{ claimId: string; approvalId: string; submissionId: string }> {
+  const claimId = randomUUID();
+  const approvalId = randomUUID();
+  const submissionId = randomUUID();
+  const documentId = randomUUID();
+  const now = new Date();
+  const bytes = await readFile(CLAIM_FORM_TEMPLATE);
+  const storageKey = `${claimId}/claim-form.pdf`;
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+
+  await db.insert(claims).values({
+    id: claimId,
+    state: "AWAITING_APPROVAL",
+    claimType: "AUTO_COLLISION",
+    policyId: input.policyId,
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  createdClaimIds.push(claimId);
+
+  if (input.writeForm) {
+    await mkdir(path.join(uploadRoot, claimId), { recursive: true });
+    await writeFile(path.join(uploadRoot, claimId, "claim-form.pdf"), bytes);
+  }
+
+  await db.insert(documents).values({
+    id: documentId,
+    claimId,
+    kind: "CLAIM_FORM",
+    filename: "atlantica-claim-form.pdf",
+    mime: "application/pdf",
+    sizeBytes: bytes.byteLength,
+    storageKey,
+    pageCount: 1,
+    extractionStatus: "READY",
+    createdAt: now,
+  });
+
+  await db.insert(approvals).values({
+    id: approvalId,
+    claimId,
+    type: "CLAIM_SUBMIT",
+    status: "APPROVED",
+    payload: {
+      documentId,
+      storageKey,
+      sha256,
+      templateVersion: "atlantica-auto-claim-form/v1",
+      fieldCount: 10,
+    },
+    idempotencyKey: `approval:CLAIM_SUBMIT:${claimId}`,
+    decidedBy: "smoke-advisor@perito.pt",
+    decidedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await db.insert(submissions).values({
+    id: submissionId,
+    claimId,
+    approvalId,
+    gateway: "mock",
+    status: "PENDING",
+    idempotencyKey: `insurer-submit:${claimId}`,
+    formDocumentId: documentId,
+    formSha256: sha256,
+    simulateOutage: false,
+    attempts: 0,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await runEffect(
+    enqueueJob({
+      step: "submit-claim",
+      claimId,
+      payload: { claimId },
+      idempotencyKey: `submit-claim:${claimId}`,
+      maxAttempts: 3,
+      now,
+    }),
+  );
+
+  return { claimId, approvalId, submissionId };
+}
+
+async function submissionApprovalGatesTheRow() {
+  const claimId = await createFormFilledClaimForSmoke("Smoke submission gate");
+  const actor = "smoke-advisor@perito.pt";
+
+  const before = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.claimId, claimId));
+  const jobsBefore = await db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.claimId, claimId), eq(jobs.step, "submit-claim")));
+
+  assert(before.length === 0, "a submission row exists before approval");
+  assert(jobsBefore.length === 0, "a submission job exists before approval");
+
+  const requested = await runEffect(
+    requestSubmissionApproval({ claimId, actor, now: new Date() }),
+  );
+
+  assert(
+    requested.status === "REQUESTED",
+    `expected REQUESTED, got ${requested.status}`,
+  );
+
+  const afterRequest = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.claimId, claimId));
+  const jobsAfterRequest = await db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.claimId, claimId), eq(jobs.step, "submit-claim")));
+  const [claimAfterRequest] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+
+  assert(
+    afterRequest.length === 0,
+    "the request created a submission row before approval",
+  );
+  assert(
+    jobsAfterRequest.length === 0,
+    "the request created a submission job before approval",
+  );
+  assert(
+    claimAfterRequest?.state === "AWAITING_APPROVAL",
+    `expected AWAITING_APPROVAL, got ${claimAfterRequest?.state}`,
+  );
+
+  const [approval] = await db
+    .select()
+    .from(approvals)
+    .where(
+      and(
+        eq(approvals.claimId, claimId),
+        eq(approvals.type, "CLAIM_SUBMIT"),
+      ),
+    );
+
+  assert(approval !== undefined, "the submission approval is missing");
+  assert(approval.status === "PENDING", `expected PENDING, got ${approval.status}`);
+  assert(
+    typeof approval.payload.sha256 === "string" &&
+      approval.payload.sha256.length === 64,
+    "the approval payload has no form hash",
+  );
+
+  let rejected = false;
+
+  try {
+    await runEffect(
+      approveSubmission({
+        claimId: randomUUID(),
+        approvalId: approval.id,
+        simulateOutage: false,
+        actor,
+        now: new Date(),
+      }),
+    );
+  } catch {
+    rejected = true;
+  }
+
+  assert(rejected, "the approval decision accepted a mismatched claim");
+
+  const approved = await runEffect(
+    approveSubmission({
+      claimId,
+      approvalId: approval.id,
+      simulateOutage: false,
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(
+    approved.status === "APPROVED",
+    `expected APPROVED, got ${approved.status}`,
+  );
+
+  const rows = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.claimId, claimId));
+  const submissionJobs = await db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.claimId, claimId), eq(jobs.step, "submit-claim")));
+
+  assert(rows.length === 1, `expected 1 submission, got ${rows.length}`);
+  assert(rows[0]?.status === "PENDING", `expected PENDING, got ${rows[0]?.status}`);
+  assert(rows[0]?.attempts === 0, `expected 0 attempts, got ${rows[0]?.attempts}`);
+  assert(submissionJobs.length === 1, `expected 1 job, got ${submissionJobs.length}`);
+  assert(submissionJobs[0]?.maxAttempts === 3, "the job has the wrong max attempts");
+  assert(submissionJobs[0]?.status === "PENDING", "the job is not pending");
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(
+    events.some((event) => event.type === "CLAIM_SUBMIT_REQUESTED"),
+    "missing CLAIM_SUBMIT_REQUESTED event",
+  );
+  assert(
+    events.some((event) => event.type === "CLAIM_SUBMIT_APPROVED"),
+    "missing CLAIM_SUBMIT_APPROVED event",
+  );
+  assert(
+    !events.some((event) => event.type === "SUBMISSION_SUCCEEDED"),
+    "the approval submitted the claim without the worker",
+  );
+}
+
+async function submissionForcedOutageRetriesOnce() {
+  const claimId = await createFormFilledClaimForSmoke("Smoke submission outage");
+  const actor = "smoke-advisor@perito.pt";
+
+  submissionSmokeClaimId = claimId;
+
+  const requested = await runEffect(
+    requestSubmissionApproval({ claimId, actor, now: new Date() }),
+  );
+
+  assert(
+    requested.status === "REQUESTED",
+    `expected REQUESTED, got ${requested.status}`,
+  );
+
+  const approved = await runEffect(
+    approveSubmission({
+      claimId,
+      approvalId: requested.approvalId,
+      simulateOutage: true,
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(
+    approved.status === "APPROVED",
+    `expected APPROVED, got ${approved.status}`,
+  );
+
+  await drainWorker("smoke-submission-outage");
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+  const [row] = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.claimId, claimId));
+  const [job] = await db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.claimId, claimId), eq(jobs.step, "submit-claim")));
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(claimRow?.state === "SUBMITTED", `expected SUBMITTED, got ${claimRow?.state}`);
+  assert(row?.status === "SUBMITTED", `expected SUBMITTED, got ${row?.status}`);
+  assert(row?.attempts === 2, `expected 2 attempts, got ${row?.attempts}`);
+  assert(
+    row?.reference?.startsWith("ATL-") === true,
+    `unexpected reference: ${row?.reference}`,
+  );
+  assert(row?.submittedAt !== null, "the receipt has no submitted_at");
+  assert(row?.gateway === "mock", `unexpected gateway: ${row?.gateway}`);
+  assert(job?.status === "COMPLETED", `expected COMPLETED, got ${job?.status}`);
+  assert(job?.attempts === 2, `expected 2 job attempts, got ${job?.attempts}`);
+  assert(
+    events.filter((event) => event.type === "SUBMISSION_ATTEMPT").length === 2,
+    "expected 2 SUBMISSION_ATTEMPT events",
+  );
+  assert(
+    events.filter((event) => event.type === "SUBMISSION_RETRY").length === 1,
+    "expected 1 SUBMISSION_RETRY event",
+  );
+  assert(
+    events.filter((event) => event.type === "SUBMISSION_SUCCEEDED").length === 1,
+    "expected 1 SUBMISSION_SUCCEEDED event",
+  );
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLAIM_STATE_CHANGED" &&
+        event.payload.from === "AWAITING_APPROVAL" &&
+        event.payload.to === "SUBMITTED",
+    ),
+    "missing AWAITING_APPROVAL -> SUBMITTED event",
+  );
+}
+
+async function submissionDuplicateJobIsNoOp() {
+  assert(submissionSmokeClaimId !== null, "the submission smoke claim is missing");
+
+  const claimId = submissionSmokeClaimId;
+  const [before] = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.claimId, claimId));
+
+  assert(before !== undefined, "the submission row is missing");
+
+  const duplicateKey = `smoke-submission-duplicate-${randomUUID()}`;
+
+  await runEffect(
+    enqueueJob({
+      step: "submit-claim",
+      claimId,
+      payload: { claimId },
+      idempotencyKey: duplicateKey,
+      maxAttempts: 3,
+      now: new Date(),
+    }),
+  );
+
+  await drainWorker("smoke-submission-duplicate");
+
+  const [duplicateJob] = await db
+    .select()
+    .from(jobs)
+    .where(eq(jobs.idempotencyKey, duplicateKey));
+  const rows = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.claimId, claimId));
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(
+    duplicateJob?.status === "COMPLETED",
+    `expected COMPLETED, got ${duplicateJob?.status}`,
+  );
+  assert(rows.length === 1, `expected 1 submission, got ${rows.length}`);
+  assert(
+    rows[0]?.reference === before.reference,
+    "the duplicate changed the receipt reference",
+  );
+  assert(
+    rows[0]?.attempts === before.attempts,
+    "the duplicate added a submission attempt",
+  );
+  assert(
+    events.filter((event) => event.type === "SUBMISSION_SUCCEEDED").length === 1,
+    "the duplicate wrote a second success event",
+  );
+}
+
+async function submissionRejectsNonRetryable() {
+  const { claimId } = await createAwaitingSubmissionClaim({
+    policyId: null,
+    writeForm: true,
+  });
+
+  await drainWorker("smoke-submission-400");
+
+  const [row] = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.claimId, claimId));
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+  const [job] = await db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.claimId, claimId), eq(jobs.step, "submit-claim")));
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(row?.status === "FAILED", `expected FAILED, got ${row?.status}`);
+  assert(row?.attempts === 1, `expected 1 attempt, got ${row?.attempts}`);
+  assert(
+    row?.lastError?.includes("400") === true,
+    `unexpected last error: ${row?.lastError}`,
+  );
+  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(job?.status === "DEAD", `expected DEAD, got ${job?.status}`);
+  assert(job?.attempts === 1, `expected 1 job attempt, got ${job?.attempts}`);
+  assert(
+    events.some(
+      (event) =>
+        event.type === "SUBMISSION_FAILED" &&
+        event.payload.reason === "INSURER_REJECTED",
+    ),
+    "missing INSURER_REJECTED failure event",
+  );
+}
+
+async function submissionMissingFormFailsTerminal() {
+  const { claimId } = await createAwaitingSubmissionClaim({
+    policyId: SEEDED_POLICY_ID,
+    writeForm: false,
+  });
+
+  await drainWorker("smoke-submission-missing-form");
+
+  const [row] = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.claimId, claimId));
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+  const [job] = await db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.claimId, claimId), eq(jobs.step, "submit-claim")));
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(row?.status === "FAILED", `expected FAILED, got ${row?.status}`);
+  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(job?.status === "DEAD", `expected DEAD, got ${job?.status}`);
+  assert(
+    events.some(
+      (event) =>
+        event.type === "SUBMISSION_FAILED" &&
+        event.payload.reason === "FORM_READ_FAILED",
+    ),
+    "missing FORM_READ_FAILED event",
+  );
+}
+
+async function submissionRejectWritesNoRow() {
+  const claimId = await createFormFilledClaimForSmoke("Smoke submission reject");
+  const actor = "smoke-advisor@perito.pt";
+  const reason = "Franquia por confirmar com o cliente.";
+
+  const requested = await runEffect(
+    requestSubmissionApproval({ claimId, actor, now: new Date() }),
+  );
+
+  assert(
+    requested.status === "REQUESTED",
+    `expected REQUESTED, got ${requested.status}`,
+  );
+
+  const rejected = await runEffect(
+    rejectSubmission({
+      claimId,
+      approvalId: requested.approvalId,
+      reason,
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(
+    rejected.status === "REJECTED",
+    `expected REJECTED, got ${rejected.status}`,
+  );
+
+  const rows = await db
+    .select()
+    .from(submissions)
+    .where(eq(submissions.claimId, claimId));
+  const submissionJobs = await db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.claimId, claimId), eq(jobs.step, "submit-claim")));
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+  const [approval] = await db
+    .select()
+    .from(approvals)
+    .where(eq(approvals.id, requested.approvalId));
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(rows.length === 0, "a rejected submission wrote a row");
+  assert(submissionJobs.length === 0, "a rejected submission wrote a job");
+  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(approval?.status === "REJECTED", "the approval was not rejected");
+  assert(approval?.reason === reason, "the rejection reason was not stored");
+  assert(
+    events.some((event) => event.type === "CLAIM_SUBMIT_REJECTED"),
+    "missing CLAIM_SUBMIT_REJECTED event",
+  );
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLAIM_STATE_CHANGED" &&
+        event.payload.from === "AWAITING_APPROVAL" &&
+        event.payload.to === "NEEDS_HUMAN",
+    ),
+    "missing AWAITING_APPROVAL -> NEEDS_HUMAN event",
+  );
+}
+
 const cases: readonly [string, () => Promise<void>][] = [
   ["broken PDF dead-letters and the worker survives", brokenPdfDeadLettersAndWorkerSurvives],
   ["echo completes", echoCompletes],
@@ -1842,6 +2411,27 @@ const cases: readonly [string, () => Promise<void>][] = [
   [
     "coverage escalates when no policy clauses can be cited",
     coverageEscalatesWhenClausesAreMissing,
+  ],
+  [
+    "submission approval gates the row and the job",
+    submissionApprovalGatesTheRow,
+  ],
+  [
+    "submission forced outage retries once and writes one receipt",
+    submissionForcedOutageRetriesOnce,
+  ],
+  ["submission duplicate job is a no-op", submissionDuplicateJobIsNoOp],
+  [
+    "submission non-retryable 400 dead-letters with a reason",
+    submissionRejectsNonRetryable,
+  ],
+  [
+    "submission missing form fails terminal",
+    submissionMissingFormFailsTerminal,
+  ],
+  [
+    "submission rejection writes no row and hands the claim to a human",
+    submissionRejectWritesNoRow,
   ],
 ];
 
