@@ -141,9 +141,12 @@ There is no client cache. The Next router cache plus `revalidatePath` is the
 cache. TanStack Query would need client fetches, duplicate that cache and serve
 stale cards after a worker write.
 
-Known gap: nothing polls worker progress. A card in `PENDING` needs a manual
-reload, and the BDD steps reload explicitly. The fix is an interval calling
-`router.refresh()` guarded by `document.visibilityState`, not a query library.
+Claim cards poll while the worker owns the claim. `AutoRefresh` calls
+`router.refresh()` on an interval, guarded by `document.visibilityState` and a
+two-minute cap. A server-computed `claimWaitingForWorker` decides when to poll.
+States that wait for a person never poll. The BDD steps still reload explicitly
+where they assert a transition; the submission flow also proves the no-reload
+path.
 
 ### Shared client state
 
@@ -796,6 +799,70 @@ worker step -> NEEDS_HUMAN
 - The resolve transaction never writes `outbox` or `submissions`. A handover
   decision can create a draft approval or a submission approval request, but
   never a send.
+
+## Demo reset, demo controls and auto refresh
+
+The demo workspace can be restored in one action, and the claim page refreshes
+itself while the worker owns the claim.
+
+```text
+/settings or POST /api/demo/reset
+  -> resetDemoData
+  -> DemoSeedSource: scripts/demo-seed.json + demo-claim.sql + demo-handover.sql
+  -> DemoResetRepository transaction:
+       pg_advisory_xact_lock
+       delete jobs (orphans and non-eval claims)
+       delete claims where is_eval = false   (children cascade)
+       delete seeded policies and clients
+       execute each seed statement
+       appendCaseEvents for the five seeded CLAIM_RECEIVED events
+  -> DocumentStorage.clearExcept(eval claim ids)
+  -> revalidatePath
+```
+
+- The reset lives in `features/claims`. Claims own the seeded rows, the audit
+  appender and the upload storage. A separate `features/demo` slice would need
+  `appendCaseEvents` or a second hash implementation.
+- Delete, not truncate. `TRUNCATE claims CASCADE` truncates `eval_cases` and
+  wipes the eval history. The reset keeps `eval_runs`, `eval_cases`,
+  `eval_results` and eval claims.
+- One transaction. The advisory lock serializes two resets. Jobs are deleted
+  first so no new demo work is claimed. A handler that already holds the claim
+  row lock makes the reset wait; a late writer for a deleted random-id claim
+  fails its foreign key.
+- The SQL files carry a `-- @@statement` comment between statements. The app
+  splits on it and runs each statement through the transaction. The seeds still
+  send the whole file through the driver.
+- `scripts/demo-seed.json` is the shared id and event list for `seed.ts`,
+  `seed.mjs` and the reset. `scripts/case-event-hash.mjs` mirrors the TS hash;
+  a unit test pins parity.
+- Uploads are cleared by `clearExcept(evalClaimIds)`. It lists `UPLOAD_DIR`,
+  removes every directory that is not an eval claim id, and also removes orphan
+  files. Eval uploads survive.
+- `DEMO_RESET_TOKEN` gates only `POST /api/demo/reset`. The token comparison is
+  SHA-256 plus `timingSafeEqual`. No token configured is a 404, a wrong token a
+  403, and the body must be `{ "confirm": "RESET" }`. The settings action uses
+  the login session; the token is the machine gate.
+- `DEMO_MODE` shows the demo banner. `DEMO_NOW` fixes the seeded event date.
+  The worker keeps real time, so escalation age and handover SLA stay honest.
+  A seed clock cannot make them deterministic.
+- `/settings` is a server page with small client islands: reset, load demo
+  packet, simulate client reply, outage links, eval status and runtime adapters.
+  The packet and reply actions are the same server actions as the claim pages.
+- The outage control is a deep link to `/claims/{id}?outage=1#claim-submission`.
+  The flag stays durable on `submissions.simulate_outage`; there is no global
+  toggle table.
+- Evals are not started from the UI. The runner drains the global queue and the
+  production image has no `tsx`; the card links to `/evals` and shows the CLI.
+- Auto-refresh is `src/components/auto-refresh.tsx`. The page computes
+  `claimWaitingForWorker` and passes it as `active`. Worker states poll; states
+  that wait for a person do not. `COVERAGE_CHECKED` polls only while the form is
+  `PENDING`; `AWAITING_APPROVAL` only while the submission is `SUBMITTING`. It
+  skips hidden tabs, throttles to one refresh per second, and stops after two
+  minutes.
+- The timeline polls while the claim state is a worker state. `/evals` polls
+  while the latest run is `RUNNING`. `/approvals` and `/handover` do not poll;
+  they wait for a person.
 
 ## Case timeline, trace viewer and audit chain
 

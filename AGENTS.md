@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission through the mock insurer gateway works: a `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on 503, terminal 400 to `NEEDS_HUMAN`, and a receipt card. The case timeline, per-run trace viewer, metadata-only trace JSON and per-claim hash-chained case events work. The eval suite runs 18 synthetic claims through the real pipeline, stores `eval_runs`/`eval_cases`/`eval_results`, and renders the latest run on `/evals`; `pnpm eval:mock` is the CI mode and `pnpm eval` is the manual live mode. The handover queue works: every stop writes an escalation row, `/handover` shows the reason, the evidence and a recommended action, and an advisor can assign, resolve and resume with audited transitions and fresh job keys. `/approvals` is a real cross-claim queue. Four seeded adversarial cases (injury, exclusion, unmatched policy, prompt injection) run through the real worker. The worker is local-only until Slice 16 adds the Compose service.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission through the mock insurer gateway works: a `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on 503, terminal 400 to `NEEDS_HUMAN`, and a receipt card. The case timeline, per-run trace viewer, metadata-only trace JSON and per-claim hash-chained case events work. The eval suite runs 18 synthetic claims through the real pipeline, stores `eval_runs`/`eval_cases`/`eval_results`, and renders the latest run on `/evals`; `pnpm eval:mock` is the CI mode and `pnpm eval` is the manual live mode. The handover queue works: every stop writes an escalation row, `/handover` shows the reason, the evidence and a recommended action, and an advisor can assign, resolve and resume with audited transitions and fresh job keys. `/approvals` is a real cross-claim queue. Four seeded adversarial cases (injury, exclusion, unmatched policy, prompt injection) run through the real worker. `/settings` now holds the demo controls: a one-transaction reset, the demo packet, the simulated client reply, the submission outage link and the eval status. The worker is local-only until Slice 16 adds the Compose service.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -89,6 +89,9 @@ Copy `.env.example` to `.env`. Required:
 - `BETTER_AUTH_URL`
 - `DEMO_EMAIL`
 - `DEMO_PASSWORD`
+- `DEMO_MODE` (default `true`; shows the demo banner)
+- `DEMO_RESET_TOKEN` (optional; 32+ chars; gates the settings reset and `POST /api/demo/reset`; unset in production disables the reset)
+- `DEMO_NOW` (optional ISO date; fixes only the seeded audit event date)
 - `EMAIL_GATEWAY=mock`
 - `INSURER_GATEWAY=mock`
 - `LLM_MODE=live` for the demo, `fixture` for BDD
@@ -321,6 +324,22 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - The seeded cases come from `scripts/demo-handover.sql`, run by `seed.ts` and `seed.mjs`: four claims with their own client and policy where needed, documents, `document_pages`, cited `extractions`, `policy_clauses` and one job. Fixed ids, `on conflict do nothing`, never an update. `seed.ts` writes the hashed `CLAIM_RECEIVED` event through `appendCaseEvents`; `seed.mjs` uses its own `caseEventHash` helper.
 - The seeded claims escalate through the real worker. In production they stay at `READY`/`TRIAGED` until Slice 16 adds the worker.
 - `scripts/worker-smoke.ts` drains the seeded jobs first and scopes `cleanup()` to its own claims. It must not delete the seeded claims or their jobs: the BDD suite runs after it on the same database.
+
+## Demo controls and reset notes
+
+- Reset is a claims use case: `resetDemoData` in `features/claims/application/use-cases/reset-demo-data.ts`. It deletes every non-eval claim (children cascade), deletes the seeded clients/policies from `scripts/demo-seed.json`, re-runs `scripts/demo-claim.sql` and `scripts/demo-handover.sql` inside the same transaction, and appends the five seeded `CLAIM_RECEIVED` events through `appendCaseEvents`.
+- Do not use `TRUNCATE ... CASCADE`. It truncates `eval_cases` and wipes the eval history. The reset keeps `eval_runs`/`eval_cases`/`eval_results` and eval claims.
+- The SQL files carry a `-- @@statement` marker between statements. The app splits on it so each statement runs through `tx.execute(sql.raw(...))`. `seed.ts` and `seed.mjs` still send the whole file through `unsafe`; the marker is a comment.
+- `scripts/demo-seed.json` is the single seed id/event list. `seed.ts`, `seed.mjs` and the reset read it. `scripts/case-event-hash.mjs` mirrors the TS hash; `demo-seed.test.ts` pins parity with `caseEventHash`.
+- Uploads: `DocumentStorage.clearExcept(evalClaimIds)` lists `UPLOAD_DIR` and removes every entry that is not an eval claim id. It also removes orphan files and never touches eval uploads.
+- The reset runs in one transaction with `pg_advisory_xact_lock(2147483001)`. Jobs are deleted first. A handler that already holds the claim row lock makes the reset wait; a late writer for a deleted random-id claim fails its FK. The residual fixed-id window is documented; reset is a demo action, not a concurrent workload.
+- `DEMO_RESET_TOKEN` gates both the settings reset and `POST /api/demo/reset`. The settings card asks for the token when one is configured; login alone is not enough. With no token, development and test stay open and production disables the reset. The token is compared with SHA-256 plus `timingSafeEqual`. The API returns 404 when no token is configured, 403 for a wrong one, and the body must be `{ "confirm": "RESET" }`.
+- `DEMO_MODE` (default true) shows the banner in the `(app)` layout.
+- `DEMO_NOW` fixes the seeded event date in `seed.ts`, `seed.mjs` and the reset. It never touches the worker: escalation age is real worker time, so seeded handover SLA is not deterministic. Do not thread a clock into the worker.
+- `/settings` mirrors the demo packet and client reply actions and links to the submission gate with `?outage=1`. The outage flag stays on `submissions.simulate_outage`; there is no global toggle table.
+- Evals are not executed from the UI. The settings card links to `/evals` and shows the CLI commands, so the runner keeps exclusive queue access.
+- Auto-refresh is `src/components/auto-refresh.tsx`, driven by `claimWaitingForWorker` (pure, application layer). Worker states poll; `DOCS_PENDING`, `NEEDS_HUMAN`, `FORM_FILLED` and the terminal states do not. `COVERAGE_CHECKED` polls only while the form is `PENDING`; `AWAITING_APPROVAL` only while the submission is `SUBMITTING`. It skips hidden tabs, refreshes at most once a second, and stops after two minutes.
+- `/settings` shows the runtime adapters and the reset-token presence, never the token value. Use it to explain why a production claim stays pending before Slice 16.
 
 ## Timeline, trace and audit notes
 
@@ -595,3 +614,12 @@ Full process: `docs/pr-workflow.md`.
 - `/handover` queues are read models. Do not add polling; Slice 15 adds `router.refresh()` while a card is pending.
 - The seeded exclusion case relies on the fixture coverage model returning `NOT_COVERED` with clause 6.1. Live mode is likely, not guaranteed; the three other seeded reasons are deterministic pre-model rules.
 - `worker-smoke` drains the seeded jobs before the cases. Without the pre-drain, a single `runWorkerOnce` can claim a seeded job and the failure assertions flake.
+- `TRUNCATE claims CASCADE` also truncates `eval_cases` and wipes the eval history. Reset uses `DELETE FROM claims WHERE is_eval = false`.
+- The reset deletes only non-eval claims. Eval claims and their uploads stay; `clearExcept` keeps those directories by claim id.
+- `scripts/demo-seed.json` must be copied into the Docker image. A missing copy fails the reset and the boot seed.
+- The `-- @@statement` marker must stay a SQL comment. It is the only split point the reset uses.
+- The reset API is token-only in every environment. The settings reset asks for the same token when configured; without it, production disables the reset and development stays open. The published demo password alone must never wipe the workspace.
+- `seed.mjs` cannot import the TS hash. `scripts/case-event-hash.mjs` plus the parity test is the guard; keep them in sync.
+- Auto-refresh must not treat `DOCS_PENDING`, `NEEDS_HUMAN` or `FORM_FILLED` as pending. Those wait for a person and would poll forever.
+- The reset advisory lock key is fixed at `2147483001`. Do not reuse it for another maintenance task.
+- Production has no worker until Slice 16. A production claim in a worker state polls for two minutes, then the UI stops and shows the pending copy.

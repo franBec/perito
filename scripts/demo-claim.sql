@@ -1,3 +1,4 @@
+-- @@statement
 insert into clients (
   id,
   name,
@@ -26,6 +27,7 @@ on conflict (id) do update set
   notes = excluded.notes,
   updated_at = now();
 
+-- @@statement
 insert into policies (
   id,
   client_id,
@@ -63,6 +65,7 @@ on conflict (id) do update set
   coverage = excluded.coverage,
   updated_at = now();
 
+-- @@statement
 insert into claims (
   id,
   client_id,

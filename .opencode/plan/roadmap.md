@@ -74,14 +74,15 @@ Done:
 - Seeded adversarial cases: injury, exclusion, unmatched policy and prompt injection from `scripts/demo-handover.sql`, shared by `seed.ts` and `seed.mjs`; the worker produces the escalation and the trace.
 - Coverage override: an advisor decision is recorded in the escalation and a `COVERAGE_OVERRIDDEN` event, and the coverage card shows `OVERRIDDEN` instead of a verdict. Injury and unsupported claim types can only be closed.
 - BDD flows `@flow:approvals` and `@flow:handover`; worker smoke covers the queues, assignment, the policy resume, the coverage override, the email redraft and the resubmission.
+- Demo reset and controls on `/settings`: a one-transaction reset that deletes every non-eval claim and its uploads, restores the seeded rows and the hashed seed events, keeps the eval history, and works repeatedly. The settings page also loads the demo packet, simulates the client reply, links to the submission outage and shows the eval status. `DEMO_RESET_TOKEN` gates `POST /api/demo/reset`; `DEMO_MODE` shows the demo banner; `DEMO_NOW` fixes the seeded event date. Pending claim cards auto-refresh while the worker owns the claim.
+- BDD flow `@flow:demo-controls` with a read-only `@smoke` scenario; worker smoke covers the reset and a second reset.
 
 Not done:
 
-- Demo reset and demo controls (Slice 15).
 - Live Coolify deployment verification and submission video.
 - Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 15 — Demo reset and demo controls**.
+Next: **Slice 16 — Deploy, video, submission**.
 
 ## Locked decisions
 
@@ -183,7 +184,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 12 — Case timeline, trace viewer, audit chain
 - [x] Slice 13 — Evals dataset, runner, metrics, dashboard
 - [x] Slice 14 — Handover queue and adversarial cases
-- [ ] Slice 15 — Demo reset and demo controls
+- [x] Slice 15 — Demo reset and demo controls
 - [ ] Slice 16 — Deploy, video, submission
 
 P1/P2 after the golden path:
@@ -591,6 +592,8 @@ Acceptance met: `pnpm verify`, `pnpm test:worker` (31/31), `pnpm eval:mock` (18/
 
 ### Slice 15 — Demo reset and demo controls
 
+Status: done.
+
 Goal: reliable live demo.
 
 Build:
@@ -600,21 +603,31 @@ Build:
   - load demo packet
   - simulate client reply
   - simulate insurer outage
-  - run evals
+  - eval status and CLI link
 - Protected by `DEMO_RESET_TOKEN` for API calls; UI is behind login.
-- Reset truncates domain tables, re-seeds, clears uploads, keeps auth user.
+- Reset deletes every non-eval claim, re-seeds, clears demo uploads, keeps the
+  auth user, the eval history and eval claims.
 - Add a visible “Demo mode” banner.
-- Add a deterministic seed clock for dates.
+- Add a deterministic seed clock for the seeded audit events.
 - Auto-refresh pending cards while the worker runs. An interval calls
   `router.refresh()` while a card is `PENDING` or `SUBMITTING`, guarded by
   `document.visibilityState`. Do not add a query library.
 
-Acceptance:
-
-- Reset works repeatedly without restart.
-- Demo packet loads in one click.
-- No leftover documents or outbox rows between runs.
-- Production reset requires token.
+Acceptance met: `pnpm verify`, `pnpm test:worker` (32/32), `pnpm eval:mock`
+(18/18), `pnpm build` and `pnpm test:bdd` (28/28) pass. `@flow:demo-controls`
+covers the settings page, the demo packet and the client reply from settings.
+Worker smoke covers the reset, the second reset and the seeded audit chain.
+Reset is a claims use case with one transaction: it deletes every non-eval
+claim (children cascade), deletes the seeded clients and policies, re-runs both
+SQL files and appends the hashed seed events. It keeps the auth user, the eval
+history and eval claims. Uploads are cleared by `clearExcept(evalClaimIds)`, so
+eval uploads survive. `DEMO_RESET_TOKEN` gates only `POST /api/demo/reset`;
+the settings action uses the login session. `DEMO_MODE` shows the banner and
+`DEMO_NOW` fixes only the seeded event date, not worker time. Evals stay on the
+CLI because the runner needs exclusive queue access and the image has no `tsx`.
+Auto-refresh is one island driven by a pure state predicate; it skips hidden
+tabs and stops after two minutes. Production has no worker until Slice 16, so a
+production claim can stay pending after the cap.
 
 ### Slice 16 — Deploy, video, submission
 

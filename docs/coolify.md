@@ -19,6 +19,7 @@ Generate values in a local terminal. Do not commit them.
 openssl rand -hex 32          # POSTGRES_PASSWORD (hex keeps the URL valid)
 openssl rand -base64 48       # BETTER_AUTH_SECRET
 openssl rand -base64 18       # DEMO_PASSWORD
+openssl rand -hex 32          # DEMO_RESET_TOKEN
 ```
 
 Keep the demo password for the submission notes.
@@ -44,6 +45,8 @@ EMAIL_GATEWAY=mock
 INSURER_GATEWAY=mock
 LLM_MODE=live
 OPENROUTER_API_KEY=
+DEMO_MODE=true
+DEMO_RESET_TOKEN=<hex>
 ```
 
 7. Domain: `perito.pollito.tech`, service `web`, port `3000`.
@@ -113,6 +116,32 @@ Markdown-only merges skip deploy and production smoke.
 - Seed: `SEED_DEMO=true` by default. Set it to `false` if the demo advisor should
   not be refreshed on restart.
 - Rollback: redeploy the previous commit from Coolify.
+
+### Demo reset
+
+`/settings` has the reset control. It asks for `DEMO_RESET_TOKEN` when one is
+configured; the demo login alone is not enough. In production an unset token
+disables the reset. For a machine or a script, the API requires the same token:
+
+```bash
+curl -fsS -X POST https://perito.pollito.tech/api/demo/reset \
+  -H "Authorization: Bearer $DEMO_RESET_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"confirm":"RESET"}'
+```
+
+The reset deletes every non-eval claim, document, email, approval, submission
+and its uploads, then restores the seeded demo claim and the four handover
+cases. It keeps the demo advisor and the eval history. It is safe to run
+repeatedly. `DEMO_RESET_TOKEN` must be at least 32 characters; without it the
+route returns 404. Never put the token in a URL, a log or a screenshot.
+`DEMO_MODE=true` shows the demo banner. `DEMO_NOW` is optional and only fixes
+the seeded audit event date; leave it unset in production so worker timestamps
+stay real.
+
+The worker service arrives with Slice 16. Until then, production claims stay at
+their pre-worker state and the claim page stops auto-refreshing after two
+minutes.
 
 ## Troubleshooting
 

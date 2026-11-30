@@ -1,7 +1,8 @@
 import "dotenv/config";
 
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
@@ -71,6 +72,7 @@ const {
   rejectClientEmail,
   rejectSubmission,
   requestSubmissionApproval,
+  resetDemoData,
   resolveEscalation,
   saveClaimFormInputs,
   simulateClientReply,
@@ -3158,6 +3160,150 @@ async function evalClaimIsHiddenFromTheClaimsList() {
   await db.delete(jobs).where(eq(jobs.claimId, claimId));
 }
 
+const SEEDED_DEMO_CLAIM_ID = "33333333-3333-4333-8333-333333333333";
+
+async function demoResetRestoresTheWorkspace() {
+  const nonEvalBefore = await db
+    .select({ id: claims.id })
+    .from(claims)
+    .where(eq(claims.isEval, false));
+  const evalBefore = await db
+    .select({ id: claims.id })
+    .from(claims)
+    .where(eq(claims.isEval, true));
+
+  const first = await runEffect(
+    resetDemoData({
+      actor: "smoke",
+      now: new Date("2026-11-30T09:00:00.000Z"),
+    }),
+  );
+
+  assert(
+    first.claimsDeleted === nonEvalBefore.length,
+    `expected ${nonEvalBefore.length} deleted claims, got ${first.claimsDeleted}`,
+  );
+  assert(
+    first.evalClaimsKept === evalBefore.length,
+    `expected ${evalBefore.length} kept eval claims, got ${first.evalClaimsKept}`,
+  );
+
+  const nonEvalAfter = await db
+    .select({ id: claims.id, state: claims.state })
+    .from(claims)
+    .where(eq(claims.isEval, false));
+
+  assert(
+    nonEvalAfter.length === 5,
+    `expected the 5 seeded claims, got ${nonEvalAfter.length}`,
+  );
+
+  const seededClaim = nonEvalAfter.find(
+    (claim) => claim.id === SEEDED_DEMO_CLAIM_ID,
+  );
+
+  assert(seededClaim !== undefined, "the seeded demo claim is missing");
+  assert(
+    seededClaim.state === "RECEIVED",
+    `expected RECEIVED, got ${seededClaim.state}`,
+  );
+
+  const evalAfter = await db
+    .select({ id: claims.id })
+    .from(claims)
+    .where(eq(claims.isEval, true));
+
+  assert(
+    evalAfter.length === evalBefore.length,
+    "the reset deleted an eval claim",
+  );
+
+  const leftoverOutbox = await db
+    .select({ id: outbox.id })
+    .from(outbox)
+    .innerJoin(claims, eq(outbox.claimId, claims.id))
+    .where(eq(claims.isEval, false));
+
+  assert(leftoverOutbox.length === 0, "an outbox row survived the reset");
+
+  const seedDefinition = JSON.parse(
+    readFileSync("scripts/demo-seed.json", "utf8"),
+  ) as { claims: Array<{ claimId: string }> };
+  const seededClaimIds = new Set(
+    seedDefinition.claims.map((event) => event.claimId),
+  );
+
+  const leftoverDocuments = await db
+    .select({
+      id: documents.id,
+      claimId: documents.claimId,
+      kind: documents.kind,
+    })
+    .from(documents)
+    .innerJoin(claims, eq(documents.claimId, claims.id))
+    .where(eq(claims.isEval, false));
+  const strayDocuments = leftoverDocuments.filter(
+    (document) => !seededClaimIds.has(document.claimId),
+  );
+
+  assert(
+    strayDocuments.length === 0,
+    `a document from a deleted claim survived the reset: ${strayDocuments
+      .map((document) => document.id)
+      .join(", ")}`,
+  );
+  assert(
+    leftoverDocuments.every(
+      (document) =>
+        document.kind !== "CLAIM_FORM" &&
+        document.kind !== "FRIENDLY_STATEMENT",
+    ),
+    "a generated document survived the reset",
+  );
+
+  const leftoverSubmissions = await db
+    .select({ id: submissions.id })
+    .from(submissions)
+    .innerJoin(claims, eq(submissions.claimId, claims.id))
+    .where(eq(claims.isEval, false));
+
+  assert(leftoverSubmissions.length === 0, "a submission survived the reset");
+
+  const audit = await runEffect(getClaimAudit(SEEDED_DEMO_CLAIM_ID));
+
+  assert(audit !== null, "the seeded claim audit is missing");
+  assert(audit.status === "VERIFIED", `expected VERIFIED, got ${audit.status}`);
+
+  const evalIds = new Set(evalAfter.map((claim) => claim.id));
+  const uploadEntries = await readdir(uploadRoot).catch(() => [] as string[]);
+
+  for (const entry of uploadEntries) {
+    assert(
+      evalIds.has(entry),
+      `leftover upload directory after the reset: ${entry}`,
+    );
+  }
+
+  const second = await runEffect(
+    resetDemoData({
+      actor: "smoke",
+      now: new Date("2026-11-30T09:00:00.000Z"),
+    }),
+  );
+
+  assert(
+    second.claimsDeleted === 5,
+    `second reset deleted ${second.claimsDeleted} claims`,
+  );
+
+  const seededAgain = await db
+    .select({ id: claims.id })
+    .from(claims)
+    .where(eq(claims.id, SEEDED_DEMO_CLAIM_ID));
+
+  assert(seededAgain.length === 1, "the second reset did not restore the seed");
+}
+
 const cases: readonly [string, () => Promise<void>][] = [
   [
     "broken PDF dead-letters and the worker survives",
@@ -3241,6 +3387,7 @@ const cases: readonly [string, () => Promise<void>][] = [
     "submission rejection writes no row and hands the claim to a human",
     submissionRejectWritesNoRow,
   ],
+  ["demo reset restores the seeded workspace", demoResetRestoresTheWorkspace],
 ];
 
 async function main() {

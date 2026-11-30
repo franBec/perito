@@ -1,9 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { AutoRefresh } from "@/components/auto-refresh";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getClaimTimeline, type ClaimTimelineView } from "@/features/claims";
+import {
+  claimStateWaitingForWorker,
+  getClaimTimeline,
+  type ClaimTimelineView,
+} from "@/features/claims";
 import { runQuery } from "@/lib/query";
 
 import { AuditBadge } from "../audit-badge";
@@ -47,6 +52,7 @@ export default async function ClaimTimelinePage({
 
   return (
     <div className="space-y-6 px-4 lg:px-6">
+      <AutoRefresh active={claimStateWaitingForWorker(timeline.claim.state)} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <Link

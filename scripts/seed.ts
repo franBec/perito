@@ -9,36 +9,17 @@ import { hashPassword } from "better-auth/crypto";
 import { client, db } from "../src/db";
 import { account, caseEvents, user } from "../src/db/schema";
 import { appendCaseEvents } from "../src/features/claims/adapters/persistence/case-event-log";
+import {
+  DEMO_SEED_ACTOR,
+  demoSeedSchema,
+  seedNow,
+} from "../src/features/claims/domain/demo-seed";
 
-const SEEDED_CLAIM_ID = "33333333-3333-4333-8333-333333333333";
-const SEEDED_EVENT_ID = "44444444-4444-4444-8444-444444444444";
-
-const HANDOVER_SEEDS = [
-  {
-    claimId: "55555555-5555-4555-8555-555555555551",
-    eventId: "44444444-4444-4444-8444-444444444441",
-    state: "READY",
-    label: "INJURY",
-  },
-  {
-    claimId: "55555555-5555-4555-8555-555555555552",
-    eventId: "44444444-4444-4444-8444-444444444442",
-    state: "READY",
-    label: "EXCLUSION",
-  },
-  {
-    claimId: "55555555-5555-4555-8555-555555555553",
-    eventId: "44444444-4444-4444-8444-444444444443",
-    state: "TRIAGED",
-    label: "UNMATCHED_POLICY",
-  },
-  {
-    claimId: "55555555-5555-4555-8555-555555555554",
-    eventId: "44444444-4444-4444-8444-444444444445",
-    state: "READY",
-    label: "PROMPT_INJECTION",
-  },
-] as const;
+const seedDefinition = demoSeedSchema.parse(
+  JSON.parse(
+    readFileSync(new URL("./demo-seed.json", import.meta.url), "utf8"),
+  ),
+);
 
 const demoClaimSql = readFileSync(
   new URL("./demo-claim.sql", import.meta.url),
@@ -107,6 +88,42 @@ async function seedAdvisor(email: string, password: string) {
   console.log(`Updated demo advisor ${email}`);
 }
 
+async function seedCaseEvents() {
+  const now = seedNow(process.env.DEMO_NOW);
+  const existingEvents = await db
+    .select({ id: caseEvents.id })
+    .from(caseEvents)
+    .where(
+      inArray(
+        caseEvents.id,
+        seedDefinition.claims.map((event) => event.eventId),
+      ),
+    );
+  const existingIds = new Set(existingEvents.map((row) => row.id));
+  const missing = seedDefinition.claims.filter(
+    (event) => !existingIds.has(event.eventId),
+  );
+
+  if (missing.length === 0) {
+    return;
+  }
+
+  await db.transaction(async (tx) => {
+    for (const event of missing) {
+      await appendCaseEvents(tx, [
+        {
+          id: event.eventId,
+          claimId: event.claimId,
+          actor: DEMO_SEED_ACTOR,
+          type: "CLAIM_RECEIVED",
+          payload: event.payload,
+          createdAt: now,
+        },
+      ]);
+    }
+  });
+}
+
 async function main() {
   const email = process.env.DEMO_EMAIL ?? "demo@perito.pt";
   const password = process.env.DEMO_PASSWORD;
@@ -118,66 +135,11 @@ async function main() {
   await seedAdvisor(email, password);
   await client.unsafe(demoClaimSql);
   await client.unsafe(demoHandoverSql);
+  await seedCaseEvents();
 
-  const [existingEvent] = await db
-    .select({ id: caseEvents.id })
-    .from(caseEvents)
-    .where(eq(caseEvents.id, SEEDED_EVENT_ID))
-    .limit(1);
-
-  if (existingEvent === undefined) {
-    const now = new Date();
-
-    await db.transaction(async (tx) => {
-      await appendCaseEvents(tx, [
-        {
-          id: SEEDED_EVENT_ID,
-          claimId: SEEDED_CLAIM_ID,
-          actor: "seed",
-          type: "CLAIM_RECEIVED",
-          payload: { state: "RECEIVED" },
-          createdAt: now,
-        },
-      ]);
-    });
-  }
-
-  const seededEventIds = await db
-    .select({ id: caseEvents.id })
-    .from(caseEvents)
-    .where(
-      inArray(
-        caseEvents.id,
-        HANDOVER_SEEDS.map((seed) => seed.eventId),
-      ),
-    );
-  const existingEventIds = new Set(seededEventIds.map((row) => row.id));
-  const missingSeeds = HANDOVER_SEEDS.filter(
-    (seed) => !existingEventIds.has(seed.eventId),
-  );
-
-  if (missingSeeds.length > 0) {
-    const now = new Date();
-
-    await db.transaction(async (tx) => {
-      for (const seed of missingSeeds) {
-        await appendCaseEvents(tx, [
-          {
-            id: seed.eventId,
-            claimId: seed.claimId,
-            actor: "seed",
-            type: "CLAIM_RECEIVED",
-            payload: { state: seed.state, seededCase: seed.label },
-            createdAt: now,
-          },
-        ]);
-      }
-    });
-  }
-
-  console.log("Seeded demo claim 33333333-3333-4333-8333-333333333333");
+  console.log(`Seeded demo claim ${seedDefinition.claims[0].claimId}`);
   console.log(
-    `Seeded ${HANDOVER_SEEDS.length} handover cases (injury, exclusion, unmatched policy, prompt injection)`,
+    `Seeded ${seedDefinition.claims.length - 1} handover cases (injury, exclusion, unmatched policy, prompt injection)`,
   );
 }
 

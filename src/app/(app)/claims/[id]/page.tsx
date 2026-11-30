@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { AutoRefresh } from "@/components/auto-refresh";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -12,6 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  claimWaitingForWorker,
   documentKindLabel,
   getClaimAudit,
   getClaimDetail,
@@ -340,10 +342,13 @@ function DocumentsCard({
 
 export default async function ClaimDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ outage?: string }>;
 }) {
   const { id } = await params;
+  const query = await searchParams;
   const [claim, audit] = await Promise.all([
     runQuery(getClaimDetail(id)),
     runQuery(getClaimAudit(id)),
@@ -355,6 +360,7 @@ export default async function ClaimDetailPage({
 
   return (
     <div className="space-y-6 px-4 lg:px-6">
+      <AutoRefresh active={claimWaitingForWorker(claim)} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm text-muted-foreground">Claim</p>
@@ -449,6 +455,7 @@ export default async function ClaimDetailPage({
         claimId={claim.id}
         state={claim.state}
         submission={claim.submission}
+        initialSimulateOutage={query.outage === "1"}
       />
 
       {claim.escalation !== null ? (
