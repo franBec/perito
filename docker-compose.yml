@@ -1,3 +1,20 @@
+x-app-env: &app-env
+  DATABASE_URL: postgres://perito:${POSTGRES_PASSWORD}@db:5432/perito
+  BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://perito.pollito.tech}
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}
+  DEMO_EMAIL: ${DEMO_EMAIL:-demo@perito.pt}
+  DEMO_PASSWORD: ${DEMO_PASSWORD:?DEMO_PASSWORD is required}
+  DEMO_MODE: ${DEMO_MODE:-true}
+  DEMO_RESET_TOKEN: ${DEMO_RESET_TOKEN:-}
+  DEMO_NOW: ${DEMO_NOW:-}
+  EMAIL_GATEWAY: ${EMAIL_GATEWAY:-mock}
+  INSURER_GATEWAY: ${INSURER_GATEWAY:-mock}
+  LLM_MODE: ${LLM_MODE:-live}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  OPENROUTER_MODEL_PRIMARY: ${OPENROUTER_MODEL_PRIMARY:-deepseek/deepseek-v4.1-flash}
+  OPENROUTER_MODEL_FALLBACK: ${OPENROUTER_MODEL_FALLBACK:-z-ai/glm-5.3-flash}
+  UPLOAD_DIR: /data/uploads
+
 services:
   db:
     image: postgres:17-alpine
@@ -21,25 +38,11 @@ services:
       context: .
       dockerfile: Dockerfile
     environment:
+      <<: *app-env
       NODE_ENV: production
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
-      DATABASE_URL: postgres://perito:${POSTGRES_PASSWORD}@db:5432/perito
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://perito.pollito.tech}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}
-      DEMO_EMAIL: ${DEMO_EMAIL:-demo@perito.pt}
-      DEMO_PASSWORD: ${DEMO_PASSWORD:?DEMO_PASSWORD is required}
-      DEMO_MODE: ${DEMO_MODE:-true}
-      DEMO_RESET_TOKEN: ${DEMO_RESET_TOKEN:-}
-      DEMO_NOW: ${DEMO_NOW:-}
-      EMAIL_GATEWAY: ${EMAIL_GATEWAY:-mock}
-      INSURER_GATEWAY: ${INSURER_GATEWAY:-mock}
-      LLM_MODE: ${LLM_MODE:-live}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL_PRIMARY: ${OPENROUTER_MODEL_PRIMARY:-deepseek/deepseek-v4.1-flash}
-      OPENROUTER_MODEL_FALLBACK: ${OPENROUTER_MODEL_FALLBACK:-z-ai/glm-5.3-flash}
       SEED_DEMO: ${SEED_DEMO:-true}
-      UPLOAD_DIR: /data/uploads
     expose:
       - "3000"
     volumes:
@@ -59,6 +62,34 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+    restart: unless-stopped
+    networks:
+      - perito
+
+  # The worker drains the Postgres job queue. It starts after web is healthy so
+  # migrations and the seed have run, and it shares the uploads volume so it can
+  # read the bytes the web app stored. A SIGTERM finishes the current job and
+  # releases the lease inside the stop grace period.
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    environment:
+      <<: *app-env
+      NODE_ENV: production
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-1000}
+      WORKER_LEASE_MS: ${WORKER_LEASE_MS:-90000}
+      WORKER_BACKOFF_BASE_MS: ${WORKER_BACKOFF_BASE_MS:-1000}
+      WORKER_BACKOFF_MAX_MS: ${WORKER_BACKOFF_MAX_MS:-60000}
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    stop_grace_period: 120s
     restart: unless-stopped
     networks:
       - perito
