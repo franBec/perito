@@ -34,7 +34,9 @@ export const LocalDocumentStorageLive = Layer.succeed(DocumentStorage, {
   save: (input) =>
     Effect.tryPromise({
       try: async () => {
-        const storageKey = `${input.claimId}/${input.documentId}.${extensionForMime(input.mime)}`;
+        const storageKey =
+          input.storageKey ??
+          `${input.claimId}/${input.documentId}.${extensionForMime(input.mime)}`;
         const target = resolveStoragePath(storageKey);
 
         await mkdir(path.dirname(target), { recursive: true });

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import {
@@ -71,6 +71,7 @@ export const ClaimFactsRepositoryLive = Layer.effect(
                   eq(documents.claimId, claimId),
                   eq(documents.mime, "application/pdf"),
                   eq(documents.extractionStatus, "READY"),
+                  ne(documents.kind, "CLAIM_FORM"),
                 ),
               )
               .orderBy(asc(documents.createdAt), asc(documents.id));

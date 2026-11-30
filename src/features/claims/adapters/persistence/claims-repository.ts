@@ -16,6 +16,7 @@ import {
   documents,
   escalations,
   extractions,
+  formFields,
   jobs,
   llmCalls,
   outbox,
@@ -32,6 +33,8 @@ import type {
   ClaimEmailView,
   ClaimEscalationView,
   ClaimFactView,
+  ClaimFormFieldView,
+  ClaimFormView,
   ClaimPolicyClausesView,
   ClaimPolicyMatchView,
   ClaimRunView,
@@ -60,6 +63,10 @@ import {
   type CoverageTopic,
 } from "../../domain/policy-clauses";
 import { deriveCoverageStatus } from "../../domain/coverage";
+import {
+  claimFormReadyForSubmission,
+  isClaimFormFieldKey,
+} from "../../domain/claim-form";
 import {
   POLICY_MATCH_DETAILS,
   POLICY_MATCH_METHODS,
@@ -728,6 +735,144 @@ export const ClaimsRepositoryLive = Layer.effect(
                     runId: escalationRow.runId,
                   };
 
+            const formFieldRows = await db
+              .select({
+                fieldKey: formFields.fieldKey,
+                label: formFields.label,
+                value: formFields.value,
+                required: formFields.required,
+                source: formFields.source,
+                confidence: formFields.confidence,
+                sourceDocumentId: formFields.sourceDocumentId,
+                sourcePageNumber: formFields.sourcePageNumber,
+                sourceQuote: formFields.sourceQuote,
+                templateVersion: formFields.templateVersion,
+                updatedBy: formFields.updatedBy,
+              })
+              .from(formFields)
+              .where(eq(formFields.claimId, id))
+              .orderBy(asc(formFields.position));
+
+            const formDocumentRow = documentRows.find(
+              (document) => document.kind === "CLAIM_FORM",
+            );
+
+            const [formFilledEvent] = await db
+              .select({ createdAt: caseEvents.createdAt })
+              .from(caseEvents)
+              .where(
+                and(
+                  eq(caseEvents.claimId, id),
+                  eq(caseEvents.type, "CLAIM_FORM_FILLED"),
+                ),
+              )
+              .orderBy(desc(caseEvents.createdAt), desc(caseEvents.id))
+              .limit(1);
+
+            const [formFailedEvent] = await db
+              .select({
+                createdAt: caseEvents.createdAt,
+                payload: caseEvents.payload,
+              })
+              .from(caseEvents)
+              .where(
+                and(
+                  eq(caseEvents.claimId, id),
+                  eq(caseEvents.type, "CLAIM_FORM_FAILED"),
+                ),
+              )
+              .orderBy(desc(caseEvents.createdAt), desc(caseEvents.id))
+              .limit(1);
+
+            const formMissingRequiredKeys = formFieldRows
+              .filter((field) => field.required && field.value === null)
+              .map((field) => field.fieldKey);
+            const formError =
+              formFailedEvent !== undefined &&
+              (formFilledEvent === undefined ||
+                formFailedEvent.createdAt.getTime() >
+                  formFilledEvent.createdAt.getTime())
+                ? (stringOrNull(formFailedEvent.payload.message) ??
+                  "The claim form could not be filled.")
+                : null;
+            const formStatus: ClaimFormView["status"] =
+              formError !== null
+                ? "FAILED"
+                : formDocumentRow === undefined
+                  ? (
+                      [
+                        "COVERAGE_CHECKED",
+                        "FORM_FILLED",
+                        "AWAITING_APPROVAL",
+                        "SUBMITTED",
+                        "CLOSED",
+                      ] as readonly ClaimState[]
+                    ).includes(row.state)
+                    ? "PENDING"
+                    : "NONE"
+                  : formMissingRequiredKeys.length > 0
+                    ? "NEEDS_INPUT"
+                    : "FILLED";
+            const formFieldViews: ClaimFormFieldView[] =
+              formFieldRows.flatMap((field) => {
+                if (!isClaimFormFieldKey(field.fieldKey)) {
+                  return [];
+                }
+
+                const citationDocument =
+                  field.sourceDocumentId === null
+                    ? undefined
+                    : documentsById.get(field.sourceDocumentId);
+                const citation =
+                  field.sourceDocumentId !== null &&
+                  field.sourcePageNumber !== null &&
+                  field.sourceQuote !== null &&
+                  citationDocument !== undefined
+                    ? {
+                        documentId: field.sourceDocumentId,
+                        documentFilename: citationDocument.filename,
+                        pageNumber: field.sourcePageNumber,
+                        quote: field.sourceQuote,
+                      }
+                    : null;
+
+                return [
+                  {
+                    key: field.fieldKey,
+                    label: field.label,
+                    value: field.value,
+                    required: field.required,
+                    source: field.source,
+                    confidence: field.confidence,
+                    citation,
+                    updatedBy: field.updatedBy,
+                  },
+                ];
+              });
+
+            const form: ClaimFormView = {
+              status: formStatus,
+              readyForSubmission: claimFormReadyForSubmission({
+                hasDocument: formDocumentRow !== undefined,
+                state: row.state,
+                missingRequiredKeys: formMissingRequiredKeys,
+              }),
+              templateVersion: formFieldRows[0]?.templateVersion ?? null,
+              document:
+                formDocumentRow === undefined
+                  ? null
+                  : {
+                      id: formDocumentRow.id,
+                      filename: formDocumentRow.filename,
+                      mime: formDocumentRow.mime,
+                      sizeBytes: formDocumentRow.sizeBytes,
+                    },
+              fields: formFieldViews,
+              missingRequiredKeys: formMissingRequiredKeys,
+              filledAt: formFilledEvent?.createdAt ?? null,
+              error: formError,
+            };
+
             return {
               id: row.id,
               state: row.state,
@@ -741,6 +886,7 @@ export const ClaimsRepositoryLive = Layer.effect(
               email,
               coverage,
               escalation,
+              form,
               documents: documentRows,
               facts,
               runs,

@@ -1,15 +1,18 @@
 import { Layer } from "effect";
 
 import { FileClientReplySourceLive } from "@/features/claims/adapters/demo/file-client-reply-source";
+import { FileClaimFormTemplateLive } from "@/features/claims/adapters/demo/file-claim-form-template";
 import { FileDemoPacketSourceLive } from "@/features/claims/adapters/demo/file-demo-packet-source";
 import { UnpdfTextExtractorLive } from "@/features/claims/adapters/extraction/unpdf-text-extractor";
 import { ApprovalRepositoryLive } from "@/features/claims/adapters/persistence/approval-repository";
 import { ClaimFactsRepositoryLive } from "@/features/claims/adapters/persistence/claim-facts-repository";
+import { ClaimFormRepositoryLive } from "@/features/claims/adapters/persistence/claim-form-repository";
 import { ChecklistRepositoryLive } from "@/features/claims/adapters/persistence/checklist-repository";
 import { ClaimsRepositoryLive } from "@/features/claims/adapters/persistence/claims-repository";
 import { CoverageRepositoryLive } from "@/features/claims/adapters/persistence/coverage-repository";
 import { PolicyClausesRepositoryLive } from "@/features/claims/adapters/persistence/policy-clauses-repository";
 import { PolicyMatchRepositoryLive } from "@/features/claims/adapters/persistence/policy-match-repository";
+import { PdfLibClaimFormFillerLive } from "@/features/claims/adapters/pdf/pdf-lib-claim-form-filler";
 import { LocalDocumentStorageLive } from "@/features/claims/adapters/storage/local-document-storage";
 import { assertSupportedEmailGateway } from "@/features/email";
 import { MockEmailGatewayLive } from "@/features/email/adapters/mock/mock-email-gateway";
@@ -39,11 +42,14 @@ export const AppLayer = Layer.mergeAll(
   PolicyClausesRepositoryLive.pipe(Layer.provide(DbLive)),
   ChecklistRepositoryLive.pipe(Layer.provide(DbLive)),
   CoverageRepositoryLive.pipe(Layer.provide(DbLive)),
+  ClaimFormRepositoryLive.pipe(Layer.provide(DbLive)),
   ApprovalRepositoryLive.pipe(Layer.provide(DbLive)),
   JobsRepositoryLive.pipe(Layer.provide(DbLive)),
   LocalDocumentStorageLive,
   FileDemoPacketSourceLive,
   FileClientReplySourceLive,
+  FileClaimFormTemplateLive,
+  PdfLibClaimFormFillerLive,
   UnpdfTextExtractorLive,
   MockEmailGatewayLive,
   LlmLive,

@@ -16,6 +16,7 @@ export interface DocumentStorageShape {
     documentId: string;
     mime: UploadMime;
     data: Uint8Array;
+    storageKey?: string;
   }): Effect.Effect<{ storageKey: string }, AppError>;
 
   remove(storageKeys: readonly string[]): Effect.Effect<void, never>;

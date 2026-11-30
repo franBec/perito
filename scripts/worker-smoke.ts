@@ -45,6 +45,7 @@ const {
   documents,
   escalations,
   extractions,
+  formFields,
   jobs,
   llmCalls,
   outbox,
@@ -55,7 +56,9 @@ const { enqueueJob } = await import("../src/features/jobs");
 const {
   approveClientEmail,
   createClaimFromPacket,
+  getClaimFormFile,
   rejectClientEmail,
+  saveClaimFormInputs,
   simulateClientReply,
   transitionClaim,
 } = await import("../src/features/claims");
@@ -887,6 +890,334 @@ async function drainWorker(prefix: string) {
   }
 }
 
+async function createCompletePacketForSmoke(
+  emailSubject: string,
+): Promise<string> {
+  const directory = path.resolve("assets", "demo-packet");
+  const [policyBytes, photoBytes, invoiceBytes, friendlyBytes] =
+    await Promise.all([
+      readFile(path.join(directory, "policy.pdf")),
+      readFile(path.join(directory, "damage-front.png")),
+      readFile(path.join(directory, "invoice.pdf")),
+      readFile(path.join(directory, "declaracao-amigavel.pdf")),
+    ]);
+
+  const created = await runEffect(
+    createClaimFromPacket({
+      emailSubject,
+      policyNumber: "AP-2024-88421",
+      files: [
+        {
+          filename: "policy.pdf",
+          kind: "POLICY",
+          data: new Uint8Array(policyBytes),
+        },
+        {
+          filename: "damage-front.png",
+          kind: "PHOTO",
+          data: new Uint8Array(photoBytes),
+        },
+        {
+          filename: "invoice.pdf",
+          kind: "INVOICE",
+          data: new Uint8Array(invoiceBytes),
+        },
+        {
+          filename: "declaracao-amigavel.pdf",
+          kind: "FRIENDLY_STATEMENT",
+          data: new Uint8Array(friendlyBytes),
+        },
+      ],
+      limits: { maxFileBytes: 1024 * 1024, maxTotalBytes: 4 * 1024 * 1024 },
+      actor: "smoke",
+      now: new Date(),
+    }),
+  );
+
+  createdClaimIds.push(created.id);
+
+  return created.id;
+}
+
+let formSmokeClaimId: string | null = null;
+
+function storedClaimFormPath(claimId: string): string {
+  return path.join(uploadRoot, claimId, "claim-form.pdf");
+}
+
+async function assertPdf(pathname: string): Promise<void> {
+  const bytes = await readFile(pathname);
+
+  assert(bytes.byteLength > 0, "the claim form PDF is empty");
+  assert(
+    bytes.subarray(0, 5).toString("latin1") === "%PDF-",
+    "the claim form file is not a PDF",
+  );
+}
+
+async function claimFormFillsFromTheRecord() {
+  const claimId = await createCompletePacketForSmoke("Smoke claim form fill");
+
+  formSmokeClaimId = claimId;
+
+  await drainWorker("smoke-form-fill");
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+
+  assert(
+    claimRow?.state === "COVERAGE_CHECKED",
+    `expected COVERAGE_CHECKED with missing form inputs, got ${claimRow?.state}`,
+  );
+
+  const claimDocuments = await db
+    .select()
+    .from(documents)
+    .where(eq(documents.claimId, claimId));
+  const formDocuments = claimDocuments.filter(
+    (document) => document.kind === "CLAIM_FORM",
+  );
+
+  assert(formDocuments.length === 1, `expected 1 claim form, got ${formDocuments.length}`);
+
+  const formDocument = formDocuments[0];
+
+  assert(formDocument !== undefined, "the generated claim form is missing");
+  assert(
+    formDocument.storageKey === `${claimId}/claim-form.pdf`,
+    `unexpected claim form storage key: ${formDocument.storageKey}`,
+  );
+  assert(formDocument.extractionStatus === "READY", "the claim form is not READY");
+  assert(formDocument.pageCount === 1, `unexpected page count: ${formDocument.pageCount}`);
+
+  const fields = await db
+    .select()
+    .from(formFields)
+    .where(eq(formFields.claimId, claimId));
+  const fieldsByKey = new Map(fields.map((field) => [field.fieldKey, field]));
+
+  assert(fields.length === 10, `expected 10 form fields, got ${fields.length}`);
+  assert(
+    fieldsByKey.get("policyNumber")?.source === "FACTS",
+    "the policy number is not cited from the facts",
+  );
+  assert(
+    fieldsByKey.get("nif")?.source === "CLIENT",
+    "the NIF did not come from the client record",
+  );
+  assert(
+    fieldsByKey.get("franquia")?.value === "300,00 EUR",
+    `unexpected franquia: ${fieldsByKey.get("franquia")?.value}`,
+  );
+  assert(
+    fieldsByKey.get("eventDateTime")?.value === null,
+    "the event date/time was invented",
+  );
+  assert(
+    fieldsByKey.get("eventDateTime")?.source === "ADVISOR_INPUT",
+    "the missing event date/time is not an advisor input",
+  );
+  assert(
+    fieldsByKey.get("eventPlace")?.source === "ADVISOR_INPUT",
+    "the missing event place is not an advisor input",
+  );
+
+  const checklist = await db
+    .select()
+    .from(checklistItems)
+    .where(eq(checklistItems.claimId, claimId));
+  const claimFormItem = checklist.find((item) => item.itemKey === "CLAIM_FORM");
+
+  assert(claimFormItem?.status === "PRESENT", `expected CLAIM_FORM PRESENT, got ${claimFormItem?.status}`);
+  assert(
+    claimFormItem.evidenceDocumentId === formDocument.id,
+    "the checklist evidence is not the generated form",
+  );
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLAIM_FORM_FILLED" &&
+        event.payload.missingRequiredKeys instanceof Array,
+    ),
+    "missing CLAIM_FORM_FILLED event",
+  );
+
+  const runs = await db
+    .select()
+    .from(agentRuns)
+    .where(eq(agentRuns.claimId, claimId));
+
+  assert(
+    runs.every((run) => run.kind !== "COVERAGE" || run.status !== "RUNNING"),
+    "a coverage run is still running",
+  );
+
+  await assertPdf(storedClaimFormPath(claimId));
+}
+
+async function claimFormAdvisorInputCompletesTheForm() {
+  assert(formSmokeClaimId !== null, "the claim form smoke claim is missing");
+
+  const claimId = formSmokeClaimId;
+  const actor = "smoke-advisor@perito.pt";
+  const saved = await runEffect(
+    saveClaimFormInputs({
+      claimId,
+      values: {
+        eventDateTime: "2026-01-12 14:30",
+        eventPlace: "Avenida da Liberdade, Lisboa",
+      },
+      actor,
+      now: new Date(),
+    }),
+  );
+
+  assert(saved.status === "QUEUED", `expected QUEUED, got ${saved.status}`);
+
+  await drainWorker("smoke-form-inputs");
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+
+  assert(claimRow?.state === "FORM_FILLED", `expected FORM_FILLED, got ${claimRow?.state}`);
+
+  const fields = await db
+    .select()
+    .from(formFields)
+    .where(eq(formFields.claimId, claimId));
+  const fieldsByKey = new Map(fields.map((field) => [field.fieldKey, field]));
+
+  assert(fields.length === 10, `expected 10 form fields, got ${fields.length}`);
+  assert(
+    fieldsByKey.get("eventPlace")?.value === "Avenida da Liberdade, Lisboa",
+    "the advisor event place was not stored",
+  );
+  assert(
+    fieldsByKey.get("eventPlace")?.source === "ADVISOR_INPUT",
+    "the advisor event place lost its source",
+  );
+  assert(
+    fieldsByKey.get("eventPlace")?.updatedBy === actor,
+    "the advisor edit actor was not recorded",
+  );
+  assert(
+    fields.every((field) => !field.required || field.value !== null),
+    "a required form field is still empty",
+  );
+
+  const claimFormDocuments = await db
+    .select()
+    .from(documents)
+    .where(and(eq(documents.claimId, claimId), eq(documents.kind, "CLAIM_FORM")));
+
+  assert(claimFormDocuments.length === 1, "regeneration duplicated the claim form");
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, claimId));
+
+  assert(
+    events.some((event) => event.type === "CLAIM_FORM_INPUT_SAVED"),
+    "missing CLAIM_FORM_INPUT_SAVED event",
+  );
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLAIM_STATE_CHANGED" &&
+        event.payload.from === "COVERAGE_CHECKED" &&
+        event.payload.to === "FORM_FILLED",
+    ),
+    "missing COVERAGE_CHECKED -> FORM_FILLED event",
+  );
+
+  await assertPdf(storedClaimFormPath(claimId));
+}
+
+async function claimFormFillIsIdempotent() {
+  assert(formSmokeClaimId !== null, "the claim form smoke claim is missing");
+
+  const claimId = formSmokeClaimId;
+
+  await runEffect(
+    enqueueJob({
+      step: "fill-claim-form",
+      payload: { claimId },
+      idempotencyKey: `smoke-form-repeat-${randomUUID()}`,
+      now: new Date(),
+    }),
+  );
+
+  await drainWorker("smoke-form-repeat");
+
+  const claimFormDocuments = await db
+    .select()
+    .from(documents)
+    .where(and(eq(documents.claimId, claimId), eq(documents.kind, "CLAIM_FORM")));
+  const fields = await db
+    .select()
+    .from(formFields)
+    .where(eq(formFields.claimId, claimId));
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, claimId));
+
+  assert(claimFormDocuments.length === 1, "a repeated fill added a document");
+  assert(fields.length === 10, `expected 10 form fields, got ${fields.length}`);
+  assert(claimRow?.state === "FORM_FILLED", `expected FORM_FILLED, got ${claimRow?.state}`);
+}
+
+async function claimFormFileIsClaimScoped() {
+  assert(formSmokeClaimId !== null, "the claim form smoke claim is missing");
+
+  const [formDocument] = await db
+    .select()
+    .from(documents)
+    .where(
+      and(eq(documents.claimId, formSmokeClaimId), eq(documents.kind, "CLAIM_FORM")),
+    );
+
+  assert(formDocument !== undefined, "the generated claim form is missing");
+
+  const file = await runEffect(
+    getClaimFormFile({
+      claimId: formSmokeClaimId,
+      documentId: formDocument.id,
+    }),
+  );
+
+  assert(file.mime === "application/pdf", `unexpected mime: ${file.mime}`);
+  assert(file.bytes.byteLength > 0, "the served claim form is empty");
+
+  const otherClaimId = await createCompletePacketForSmoke("Smoke form ownership");
+
+  let rejected = false;
+
+  try {
+    await runEffect(
+      getClaimFormFile({
+        claimId: otherClaimId,
+        documentId: formDocument.id,
+      }),
+    );
+  } catch {
+    rejected = true;
+  }
+
+  assert(rejected, "the claim form file route served another claim's document");
+}
+
 async function clientEmailApprovalAndReplyFlow() {
   const claimId = await createDemoClaimForSmoke("Smoke client email");
 
@@ -1496,6 +1827,16 @@ const cases: readonly [string, () => Promise<void>][] = [
     clientEmailApprovalAndReplyFlow,
   ],
   ["client email rejection hands the claim to a human", clientEmailRejectFlow],
+  [
+    "claim form fills from the case record and asks for advisor input",
+    claimFormFillsFromTheRecord,
+  ],
+  [
+    "claim form advisor input completes the form and moves to form filled",
+    claimFormAdvisorInputCompletesTheForm,
+  ],
+  ["claim form fill is idempotent", claimFormFillIsIdempotent],
+  ["claim form file is claim scoped", claimFormFileIsClaimScoped],
   ["coverage escalates on an injury", coverageEscalatesOnInjury],
   ["coverage escalates on an exclusion match", coverageEscalatesOnExclusion],
   [

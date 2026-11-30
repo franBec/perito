@@ -7,6 +7,7 @@ import type {
 } from "../domain/agent-trace";
 import type { ChecklistItemStatus } from "../domain/checklist";
 import type { ClaimFactField } from "../domain/claim-facts";
+import type { FormFieldSource } from "../domain/claim-form";
 import type {
   DocumentExtractionStatus,
   DocumentKind,
@@ -170,6 +171,44 @@ export type ClaimEscalationView = {
   runId: string | null;
 };
 
+export type ClaimFormFieldSource = FormFieldSource;
+
+export type ClaimFormFieldView = {
+  key: string;
+  label: string;
+  value: string | null;
+  required: boolean;
+  source: ClaimFormFieldSource;
+  confidence: number | null;
+  citation: ClaimFactCitationView | null;
+  updatedBy: string | null;
+};
+
+export type ClaimFormStatus =
+  | "NONE"
+  | "PENDING"
+  | "NEEDS_INPUT"
+  | "FILLED"
+  | "FAILED";
+
+export type ClaimFormDocumentView = {
+  id: string;
+  filename: string;
+  mime: string;
+  sizeBytes: number;
+};
+
+export type ClaimFormView = {
+  status: ClaimFormStatus;
+  readyForSubmission: boolean;
+  templateVersion: string | null;
+  document: ClaimFormDocumentView | null;
+  fields: ClaimFormFieldView[];
+  missingRequiredKeys: string[];
+  filledAt: Date | null;
+  error: string | null;
+};
+
 export type ClaimDetail = {
   id: string;
   state: ClaimState;
@@ -183,6 +222,7 @@ export type ClaimDetail = {
   email: ClaimEmailView;
   coverage: ClaimCoverageView;
   escalation: ClaimEscalationView | null;
+  form: ClaimFormView;
   documents: ClaimDocument[];
   facts: ClaimFactView[];
   runs: ClaimRunView[];

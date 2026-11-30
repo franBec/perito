@@ -206,6 +206,15 @@ export class CoverageAssessmentError extends Data.TaggedError(
   readonly retryable = false as const;
 }
 
+export class ClaimFormFillError extends Data.TaggedError("ClaimFormFillError")<{
+  message: string;
+  reason: "TEMPLATE_MISSING" | "TEMPLATE_MISMATCH" | "PDF_FAILED";
+  cause?: unknown;
+}> {
+  readonly code = "INTERNAL" as const;
+  readonly retryable = false as const;
+}
+
 export function isAppError(value: unknown): value is AppError {
   if (typeof value !== "object" || value === null) {
     return false;

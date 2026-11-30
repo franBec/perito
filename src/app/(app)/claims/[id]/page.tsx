@@ -21,6 +21,7 @@ import {
 import { runQuery } from "@/lib/query";
 
 import { ClaimFactsTable } from "./claim-facts-table";
+import { ClaimFormCard } from "./claim-form-card";
 import { ChecklistCard } from "./checklist-card";
 import { ClientEmailCard } from "./client-email-card";
 import { CoverageCard } from "./coverage-card";
@@ -180,6 +181,10 @@ function ExtractedFacts({
 }
 
 function DocumentStatus({ document }: { document: ClaimDocument }) {
+  if (document.kind === "CLAIM_FORM") {
+    return <Badge variant="secondary">Generated</Badge>;
+  }
+
   if (document.mime !== "application/pdf") {
     return <span className="text-sm text-muted-foreground">—</span>;
   }
@@ -205,6 +210,19 @@ function DocumentAction({
   claimId: string;
   document: ClaimDocument;
 }) {
+  if (document.kind === "CLAIM_FORM") {
+    return (
+      <a
+        href={`/api/claims/${claimId}/documents/${document.id}/file`}
+        target="_blank"
+        rel="noreferrer"
+        className="text-sm underline underline-offset-2 hover:text-muted-foreground"
+      >
+        Open PDF
+      </a>
+    );
+  }
+
   const href = documentTextHref(claimId, document);
 
   if (href === null) {
@@ -408,6 +426,12 @@ export default async function ClaimDetailPage({
         state={claim.state}
         policy={claim.policy}
         coverage={claim.coverage}
+      />
+
+      <ClaimFormCard
+        claimId={claim.id}
+        state={claim.state}
+        form={claim.form}
       />
 
       {claim.escalation !== null ? (

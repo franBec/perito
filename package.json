@@ -36,7 +36,8 @@
     "fix:branch": "bash scripts/fix-branch.sh",
     "record:flow": "tsx scripts/record-flow.ts",
     "attach:recording": "bash scripts/attach-recording.sh",
-    "demo:packet": "tsx scripts/build-demo-packet.ts"
+    "demo:packet": "tsx scripts/build-demo-packet.ts",
+    "claim-form:template": "tsx scripts/build-claim-form.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.28",

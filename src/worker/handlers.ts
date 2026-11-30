@@ -9,6 +9,7 @@ import {
   extractClaimFacts,
   extractDocumentPages,
   extractPolicyClauses,
+  fillClaimForm,
   matchPolicy,
 } from "@/features/claims";
 import type { JobHandlers } from "@/features/jobs";
@@ -143,6 +144,21 @@ export const workerHandlers: JobHandlers<AppServices> = {
     }
 
     return assessCoverage({
+      claimId: parsed.data.claimId,
+      now: () => new Date(),
+    }).pipe(Effect.asVoid);
+  },
+
+  "fill-claim-form": (job) => {
+    const parsed = claimIdPayloadSchema.safeParse(job.payload);
+
+    if (!parsed.success) {
+      return Effect.fail(
+        new InternalError({ message: "Invalid claim form job payload" }),
+      );
+    }
+
+    return fillClaimForm({
       claimId: parsed.data.claimId,
       now: () => new Date(),
     }).pipe(Effect.asVoid);

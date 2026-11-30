@@ -14,6 +14,7 @@ import {
   documents,
   escalations,
   extractions,
+  jobs,
   llmCalls,
   policies,
   policyClauses,
@@ -445,6 +446,27 @@ export const CoverageRepositoryLive = Layer.effect(
                   payload: input.event.payload,
                   createdAt: input.event.createdAt,
                 });
+
+                if (input.followUpJobs.length > 0) {
+                  await tx
+                    .insert(jobs)
+                    .values(
+                      input.followUpJobs.map((job) => ({
+                        id: job.id,
+                        claimId: input.claimId,
+                        step: job.step,
+                        payload: job.payload,
+                        status: "PENDING" as const,
+                        attempts: 0,
+                        maxAttempts: 3,
+                        runAfter: input.now,
+                        idempotencyKey: job.idempotencyKey,
+                        createdAt: input.now,
+                        updatedAt: input.now,
+                      })),
+                    )
+                    .onConflictDoNothing({ target: jobs.idempotencyKey });
+                }
 
                 return {
                   kind: "ok" as const,

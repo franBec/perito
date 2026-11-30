@@ -15,6 +15,11 @@ export type {
   ClaimEscalationView,
   ClaimFactCitationView,
   ClaimFactView,
+  ClaimFormDocumentView,
+  ClaimFormFieldSource,
+  ClaimFormFieldView,
+  ClaimFormStatus,
+  ClaimFormView,
   ClaimPolicyClausesView,
   ClaimPolicyMatchView,
   ClaimRunCallView,
@@ -34,11 +39,15 @@ export { draftClientEmail } from "./application/use-cases/draft-client-email";
 export { extractClaimFacts } from "./application/use-cases/extract-claim-facts";
 export { extractDocumentPages } from "./application/use-cases/extract-document-pages";
 export { extractPolicyClauses } from "./application/use-cases/extract-policy-clauses";
+export { fillClaimForm } from "./application/use-cases/fill-claim-form";
 export { getClaimDetail } from "./application/use-cases/get-claim-detail";
+export { getClaimFormFile } from "./application/use-cases/get-claim-form-file";
 export { getDocumentText } from "./application/use-cases/get-document-text";
 export { listClaims } from "./application/use-cases/list-claims";
 export { matchPolicy } from "./application/use-cases/match-policy";
+export { regenerateClaimForm } from "./application/use-cases/regenerate-claim-form";
 export { rejectClientEmail } from "./application/use-cases/reject-client-email";
+export { saveClaimFormInputs } from "./application/use-cases/save-claim-form-inputs";
 export { simulateClientReply } from "./application/use-cases/simulate-client-reply";
 export { transitionClaim } from "./application/use-cases/transition-claim";
 export type { ClaimState } from "./domain/claim";
@@ -71,6 +80,14 @@ export {
 } from "./domain/agent-trace";
 export { claimFactsSchema } from "./domain/claim-facts";
 export type { ClaimFactField, ClaimFacts } from "./domain/claim-facts";
+export {
+  CLAIM_FORM_FIELD_KEYS,
+  CLAIM_FORM_TEMPLATE_VERSION,
+  FORM_FIELD_SOURCES,
+  formFieldSourceLabel,
+  type ClaimFormFieldKey,
+  type FormFieldSource,
+} from "./domain/claim-form";
 export {
   CHECKLIST_ITEM_STATUSES,
   checklistItemStatusLabel,
