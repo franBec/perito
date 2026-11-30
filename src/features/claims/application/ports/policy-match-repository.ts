@@ -21,7 +21,7 @@ export type LoadedPolicyMatchInput = {
 
 export type PolicyMatchFollowUpJob = {
   id: string;
-  step: "extract-policy-clauses";
+  step: "extract-policy-clauses" | "check-documents";
   payload: { claimId: string };
   idempotencyKey: string;
 };
