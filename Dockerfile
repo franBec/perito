@@ -29,6 +29,20 @@ RUN npm init -y >/dev/null && \
       drizzle-orm@0.45.4 \
       postgres@4.1.1
 
+# Worker: the same source and dependencies, run by tsx instead of Next. It is a
+# separate image because the Next standalone runner has no source, no tsx and no
+# pnpm, and the worker must not pay for the Next server.
+FROM deps AS worker
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1
+RUN groupadd --system --gid 1001 nodejs && \
+    useradd --system --uid 1001 --gid nodejs nextjs
+COPY --chown=nextjs:nodejs . .
+RUN mkdir -p /data/uploads && chown nextjs:nodejs /data/uploads
+
+USER nextjs
+CMD ["node_modules/.bin/tsx", "src/worker/index.ts"]
+
 FROM node:24-bookworm-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
