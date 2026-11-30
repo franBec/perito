@@ -792,7 +792,9 @@ business transaction
 - `pnpm test:arch`: dependency-cruiser plus policy tests.
 - `pnpm test:worker`: real-DB worker smoke on `perito_e2e`, including the audit chain tamper and tail-deletion cases.
 - `pnpm test:bdd`: Playwright + playwright-bdd against Next.js and Postgres. `@flow:timeline` covers the timeline, audit badge/page and trace JSON.
-- `pnpm verify`: lint, typecheck, arch, unit.
+- `pnpm verify`: format check, lint, typecheck, arch, unit.
+- `pnpm format`: prettier over the repo. `src/components/ui` and `.opencode`
+  are ignored, so generated and agent files keep their own style.
 
 No service tests with mocked repositories. BDD covers use cases through the
 real database. Unit tests are for pure logic and adapters.
