@@ -140,7 +140,11 @@ export function choosePolicyMatch(input: {
   const plate = normalizePolicyPlate(input.keys.plate);
   const name = normalizePolicyName(input.keys.insuredName);
 
-  if (policyNumber === null && nif === null && (name === null || plate === null)) {
+  if (
+    policyNumber === null &&
+    nif === null &&
+    (name === null || plate === null)
+  ) {
     return unmatched("NO_KEYS");
   }
 

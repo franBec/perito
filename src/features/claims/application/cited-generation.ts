@@ -17,9 +17,7 @@ import {
 import type { AgentLlmCallRecord } from "./agent-trace-records";
 
 export type CitedFailureReason =
-  | "CONFIGURATION"
-  | "INVALID_OUTPUT"
-  | "MODEL_FAILED";
+  "CONFIGURATION" | "INVALID_OUTPUT" | "MODEL_FAILED";
 
 export type CitedCallInput = {
   model: LlmModelChoice;
@@ -85,9 +83,7 @@ function buildRepairPrompt(
     "The previous response was rejected.",
     "Reasons:",
     ...issues.map((issue) => `- ${issue}`),
-    ...(clipped.length > 0
-      ? ["", "Previous response:", clipped]
-      : []),
+    ...(clipped.length > 0 ? ["", "Previous response:", clipped] : []),
     "",
     "Return a corrected object. Use only the pages above. Copy each citation quote exactly from the page text.",
   ].join("\n");
@@ -197,62 +193,45 @@ function failedResult<T>(
   };
 }
 
-export const generateCitedObjectWithLlm = Effect.fn("generateCitedObjectWithLlm")(
-  function* <T>(input: {
-    system: string;
-    prompt: string;
-    schemaName: string;
-    redactor: SensitiveRedactor;
-    now: () => Date;
-    call: CitedCall<T>;
-    validate: (generation: LlmGeneration<T>) => CitedValidation<T>;
-  }): Effect.fn.Return<CitedAttemptResult<T>, never, never> {
-    const calls: AgentLlmCallRecord[] = [];
-    let attempt = 0;
-    let lastIssues: string[] = [];
-    let lastPreviousText = "";
+export const generateCitedObjectWithLlm = Effect.fn(
+  "generateCitedObjectWithLlm",
+)(function* <T>(input: {
+  system: string;
+  prompt: string;
+  schemaName: string;
+  redactor: SensitiveRedactor;
+  now: () => Date;
+  call: CitedCall<T>;
+  validate: (generation: LlmGeneration<T>) => CitedValidation<T>;
+}): Effect.fn.Return<CitedAttemptResult<T>, never, never> {
+  const calls: AgentLlmCallRecord[] = [];
+  let attempt = 0;
+  let lastIssues: string[] = [];
+  let lastPreviousText = "";
 
-    const runAttempt = (
-      modelChoice: LlmModelChoice,
-      prompt: string,
-    ): Effect.Effect<AttemptOutcome<T>, never, never> =>
-      Effect.gen(function* () {
-        attempt += 1;
+  const runAttempt = (
+    modelChoice: LlmModelChoice,
+    prompt: string,
+  ): Effect.Effect<AttemptOutcome<T>, never, never> =>
+    Effect.gen(function* () {
+      attempt += 1;
 
-        const outcome = yield* input.call({
+      const outcome = yield* input
+        .call({
           model: modelChoice,
           attempt,
           prompt,
-        }).pipe(
+        })
+        .pipe(
           Effect.match({
             onSuccess: (generation) => ({ ok: true as const, generation }),
             onFailure: (error) => ({ ok: false as const, error }),
           }),
         );
 
-        if (outcome.ok) {
-          const record = recordSuccess({
-            generation: outcome.generation,
-            attempt,
-            modelChoice,
-            prompt,
-            system: input.system,
-            schemaName: input.schemaName,
-            redactor: input.redactor,
-            now: input.now,
-          });
-
-          calls.push(record);
-
-          return {
-            ok: true as const,
-            generation: outcome.generation,
-            record,
-          };
-        }
-
-        const record = recordFailure({
-          error: outcome.error,
+      if (outcome.ok) {
+        const record = recordSuccess({
+          generation: outcome.generation,
           attempt,
           modelChoice,
           prompt,
@@ -264,114 +243,133 @@ export const generateCitedObjectWithLlm = Effect.fn("generateCitedObjectWithLlm"
 
         calls.push(record);
 
-        return { ok: false as const, error: outcome.error, record };
+        return {
+          ok: true as const,
+          generation: outcome.generation,
+          record,
+        };
+      }
+
+      const record = recordFailure({
+        error: outcome.error,
+        attempt,
+        modelChoice,
+        prompt,
+        system: input.system,
+        schemaName: input.schemaName,
+        redactor: input.redactor,
+        now: input.now,
       });
 
-    const fallbackPrompt = (): string =>
-      lastIssues.length > 0 || lastPreviousText.length > 0
-        ? buildRepairPrompt(
-            input.prompt,
-            lastPreviousText,
-            lastIssues.length > 0
-              ? lastIssues
-              : ["The previous response was rejected."],
-          )
-        : input.prompt;
+      calls.push(record);
 
-    const primary = yield* runAttempt("primary", input.prompt);
+      return { ok: false as const, error: outcome.error, record };
+    });
 
-    if (!primary.ok) {
-      if (primary.error instanceof LlmConfigurationError) {
+  const fallbackPrompt = (): string =>
+    lastIssues.length > 0 || lastPreviousText.length > 0
+      ? buildRepairPrompt(
+          input.prompt,
+          lastPreviousText,
+          lastIssues.length > 0
+            ? lastIssues
+            : ["The previous response was rejected."],
+        )
+      : input.prompt;
+
+  const primary = yield* runAttempt("primary", input.prompt);
+
+  if (!primary.ok) {
+    if (primary.error instanceof LlmConfigurationError) {
+      return failedResult(calls, "CONFIGURATION");
+    }
+
+    const retry = yield* runAttempt("primary", input.prompt);
+
+    if (!retry.ok) {
+      if (retry.error instanceof LlmConfigurationError) {
         return failedResult(calls, "CONFIGURATION");
       }
-
-      const retry = yield* runAttempt("primary", input.prompt);
-
-      if (!retry.ok) {
-        if (retry.error instanceof LlmConfigurationError) {
-          return failedResult(calls, "CONFIGURATION");
-        }
-      } else {
-        const validation = input.validate(retry.generation);
-
-        if (validation.ok) {
-          return {
-            status: "SUCCESS",
-            value: validation.value,
-            generation: retry.generation,
-            calls,
-          } as const;
-        }
-
-        lastIssues = validation.issues;
-        lastPreviousText = validation.previousText;
-      }
     } else {
-      const validation = input.validate(primary.generation);
+      const validation = input.validate(retry.generation);
 
       if (validation.ok) {
         return {
           status: "SUCCESS",
           value: validation.value,
-          generation: primary.generation,
+          generation: retry.generation,
           calls,
         } as const;
       }
 
       lastIssues = validation.issues;
       lastPreviousText = validation.previousText;
-
-      const repair = yield* runAttempt(
-        "primary",
-        buildRepairPrompt(input.prompt, lastPreviousText, lastIssues),
-      );
-
-      if (!repair.ok) {
-        if (repair.error instanceof LlmConfigurationError) {
-          return failedResult(calls, "CONFIGURATION");
-        }
-      } else {
-        const repairValidation = input.validate(repair.generation);
-
-        if (repairValidation.ok) {
-          return {
-            status: "SUCCESS",
-            value: repairValidation.value,
-            generation: repair.generation,
-            calls,
-          } as const;
-        }
-
-        lastIssues = repairValidation.issues;
-        lastPreviousText = repairValidation.previousText;
-      }
     }
+  } else {
+    const validation = input.validate(primary.generation);
 
-    const fallback = yield* runAttempt("fallback", fallbackPrompt());
-
-    if (!fallback.ok) {
-      if (fallback.error instanceof LlmConfigurationError) {
-        return failedResult(calls, "CONFIGURATION");
-      }
-
-      if (fallback.error instanceof LlmTransientError) {
-        return failedResult(calls, "MODEL_FAILED");
-      }
-
-      return failedResult(calls, "INVALID_OUTPUT");
-    }
-
-    const fallbackValidation = input.validate(fallback.generation);
-
-    if (fallbackValidation.ok) {
+    if (validation.ok) {
       return {
         status: "SUCCESS",
-        value: fallbackValidation.value,
-        generation: fallback.generation,
+        value: validation.value,
+        generation: primary.generation,
         calls,
       } as const;
     }
 
+    lastIssues = validation.issues;
+    lastPreviousText = validation.previousText;
+
+    const repair = yield* runAttempt(
+      "primary",
+      buildRepairPrompt(input.prompt, lastPreviousText, lastIssues),
+    );
+
+    if (!repair.ok) {
+      if (repair.error instanceof LlmConfigurationError) {
+        return failedResult(calls, "CONFIGURATION");
+      }
+    } else {
+      const repairValidation = input.validate(repair.generation);
+
+      if (repairValidation.ok) {
+        return {
+          status: "SUCCESS",
+          value: repairValidation.value,
+          generation: repair.generation,
+          calls,
+        } as const;
+      }
+
+      lastIssues = repairValidation.issues;
+      lastPreviousText = repairValidation.previousText;
+    }
+  }
+
+  const fallback = yield* runAttempt("fallback", fallbackPrompt());
+
+  if (!fallback.ok) {
+    if (fallback.error instanceof LlmConfigurationError) {
+      return failedResult(calls, "CONFIGURATION");
+    }
+
+    if (fallback.error instanceof LlmTransientError) {
+      return failedResult(calls, "MODEL_FAILED");
+    }
+
     return failedResult(calls, "INVALID_OUTPUT");
-  },
-);
+  }
+
+  const fallbackValidation = input.validate(fallback.generation);
+
+  if (fallbackValidation.ok) {
+    return {
+      status: "SUCCESS",
+      value: fallbackValidation.value,
+      generation: fallback.generation,
+      calls,
+    } as const;
+  }
+
+  return failedResult(calls, "INVALID_OUTPUT");
+});

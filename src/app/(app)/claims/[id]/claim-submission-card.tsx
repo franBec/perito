@@ -79,8 +79,7 @@ export function ClaimSubmissionCard({
 
   const busy = pending !== null;
   const canDecide =
-    submission.status === "AWAITING_APPROVAL" &&
-    submission.approvalId !== null;
+    submission.status === "AWAITING_APPROVAL" && submission.approvalId !== null;
 
   async function onRequest() {
     setError(null);
@@ -402,10 +401,7 @@ export function ClaimSubmissionCard({
               The submission failed and the claim needs human review.
             </p>
             {submission.lastError !== null ? (
-              <p
-                className="text-sm"
-                data-testid="claim-submission-error"
-              >
+              <p className="text-sm" data-testid="claim-submission-error">
                 {submission.lastError}
               </p>
             ) : null}

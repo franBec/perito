@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  ATLANTICA_AUTO_CHECKLIST,
-} from "./checklists/atlantica-auto";
+import { ATLANTICA_AUTO_CHECKLIST } from "./checklists/atlantica-auto";
 import {
   checklistFingerprint,
   evaluateChecklist,
@@ -79,9 +77,7 @@ describe("Atlântica auto checklist", () => {
     expect(resultFor(items, "PHOTOS").status).toBe("PRESENT");
     expect(resultFor(items, "PHOTOS").detail).toBe("2 photos");
     expect(resultFor(items, "ESTIMATE").status).toBe("PRESENT");
-    expect(resultFor(items, "ESTIMATE").evidence?.documentId).toBe(
-      invoice.id,
-    );
+    expect(resultFor(items, "ESTIMATE").evidence?.documentId).toBe(invoice.id);
     expect(resultFor(items, "CLAIM_FORM").required).toBe(false);
     expect(resultFor(items, "DRIVING_LICENSE").required).toBe(false);
     expect(resultFor(items, "VEHICLE_REGISTRATION").required).toBe(false);
@@ -283,10 +279,7 @@ describe("checklist filename matching", () => {
   it("matches normalized hints on token boundaries", () => {
     expect(filenameMatchesHints(["apolice"], "apólice.pdf")).toBe(true);
     expect(
-      filenameMatchesHints(
-        ["declaracao amigavel"],
-        "declaracao-amigavel.pdf",
-      ),
+      filenameMatchesHints(["declaracao amigavel"], "declaracao-amigavel.pdf"),
     ).toBe(true);
     expect(
       filenameMatchesHints(["carta de conducao"], "carta-de-conducao.pdf"),

@@ -7,9 +7,7 @@ export type EmailGatewayMode = (typeof EMAIL_GATEWAY_MODES)[number];
  * before `EMAIL_GATEWAY=resend` is allowed, so composition fails fast instead
  * of silently falling back to the mock.
  */
-export function assertSupportedEmailGateway(
-  mode: EmailGatewayMode,
-): "mock" {
+export function assertSupportedEmailGateway(mode: EmailGatewayMode): "mock" {
   if (mode !== "mock") {
     throw new Error(
       "EMAIL_GATEWAY=resend is not implemented. Use EMAIL_GATEWAY=mock.",

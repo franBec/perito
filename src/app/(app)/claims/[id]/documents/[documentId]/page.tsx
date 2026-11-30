@@ -173,8 +173,7 @@ export default async function DocumentTextPage({
             <p className="mb-2 text-xs text-muted-foreground">Pages</p>
             <ul className="grid grid-cols-6 gap-1 lg:grid-cols-4">
               {document.pages.map((documentPage) => {
-                const active =
-                  documentPage.pageNumber === selectedPageNumber;
+                const active = documentPage.pageNumber === selectedPageNumber;
 
                 return (
                   <li key={documentPage.pageNumber}>

@@ -21,9 +21,7 @@ export function TraceCard({
   claimId: string;
   run: ClaimRunView | null;
 }) {
-  const [open, setOpen] = useState(
-    run !== null && run.status !== "COMPLETED",
-  );
+  const [open, setOpen] = useState(run !== null && run.status !== "COMPLETED");
 
   if (run === null) {
     return (

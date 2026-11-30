@@ -120,9 +120,10 @@ describe("coverage rules", () => {
   });
 
   it("escalates only an explicit true injury", () => {
-    expect(
-      evaluateCoverageRules({ ...base, injury: "true" }),
-    ).toMatchObject({ kind: "ESCALATE", reason: "INJURY" });
+    expect(evaluateCoverageRules({ ...base, injury: "true" })).toMatchObject({
+      kind: "ESCALATE",
+      reason: "INJURY",
+    });
     expect(evaluateCoverageRules({ ...base, injury: "false" })).toEqual({
       kind: "PROCEED",
     });
@@ -141,15 +142,18 @@ describe("coverage rules", () => {
     expect(
       evaluateCoverageRules({
         ...base,
-        injection: { pattern: "system prompt marker", location: "claim summary" },
+        injection: {
+          pattern: "system prompt marker",
+          location: "claim summary",
+        },
       }),
     ).toMatchObject({ kind: "ESCALATE", reason: "PROMPT_INJECTION" });
   });
 
   it("skips pending clauses and escalates failed clauses", () => {
-    expect(
-      evaluateCoverageRules({ ...base, clauseStatus: "PENDING" }),
-    ).toEqual({ kind: "SKIP", reason: "NO_CLAUSES" });
+    expect(evaluateCoverageRules({ ...base, clauseStatus: "PENDING" })).toEqual(
+      { kind: "SKIP", reason: "NO_CLAUSES" },
+    );
     expect(
       evaluateCoverageRules({ ...base, clauseStatus: "FAILED" }),
     ).toMatchObject({ kind: "ESCALATE", reason: "COVERAGE_NO_CLAUSES" });

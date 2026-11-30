@@ -411,10 +411,7 @@ export const outbox = pgTable(
     ...timestamps(),
   },
   (table) => [
-    index("outbox_claim_id_created_at_idx").on(
-      table.claimId,
-      table.createdAt,
-    ),
+    index("outbox_claim_id_created_at_idx").on(table.claimId, table.createdAt),
     uniqueIndex("outbox_approval_id_idx").on(table.approvalId),
     uniqueIndex("outbox_idempotency_key_idx").on(table.idempotencyKey),
   ],

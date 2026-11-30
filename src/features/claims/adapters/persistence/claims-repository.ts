@@ -274,9 +274,8 @@ export const ClaimsRepositoryLive = Layer.effect(
                 const evidenceDocument =
                   checklistRow.evidenceDocumentId === null
                     ? null
-                    : (documentsById.get(
-                        checklistRow.evidenceDocumentId,
-                      ) ?? null);
+                    : (documentsById.get(checklistRow.evidenceDocumentId) ??
+                      null);
 
                 return {
                   key: checklistRow.itemKey,
@@ -319,10 +318,7 @@ export const ClaimsRepositoryLive = Layer.effect(
                 filename: documents.filename,
               })
               .from(extractions)
-              .leftJoin(
-                documents,
-                eq(extractions.documentId, documents.id),
-              )
+              .leftJoin(documents, eq(extractions.documentId, documents.id))
               .where(eq(extractions.claimId, id));
 
             const factByField = new Map(
@@ -397,10 +393,7 @@ export const ClaimsRepositoryLive = Layer.effect(
                       asc(llmCalls.id),
                     );
 
-            const callsByRun = new Map<
-              string,
-              ClaimRunView["calls"]
-            >();
+            const callsByRun = new Map<string, ClaimRunView["calls"]>();
 
             for (const call of callRows) {
               const runCalls = callsByRun.get(call.runId) ?? [];
@@ -511,7 +504,9 @@ export const ClaimsRepositoryLive = Layer.effect(
                       status: "UNMATCHED",
                       matchedBy: null,
                       reason: stringOrNull(unmatchedEvent.payload.reason),
-                      detail: toPolicyMatchDetail(unmatchedEvent.payload.detail),
+                      detail: toPolicyMatchDetail(
+                        unmatchedEvent.payload.detail,
+                      ),
                       policyNumber: stringOrNull(
                         unmatchedEvent.payload.policyNumber,
                       ),
@@ -531,8 +526,7 @@ export const ClaimsRepositoryLive = Layer.effect(
               hasPolicy: policy !== null,
               clauseCount: clauseItems.length,
               latestRunStatus:
-                latestClauseRun === null ||
-                latestClauseRun.status === "RUNNING"
+                latestClauseRun === null || latestClauseRun.status === "RUNNING"
                   ? null
                   : latestClauseRun.status,
             });
@@ -603,9 +597,7 @@ export const ClaimsRepositoryLive = Layer.effect(
             const emailPayload =
               emailApprovalRow === undefined
                 ? null
-                : clientEmailPayloadSchema.safeParse(
-                    emailApprovalRow.payload,
-                  );
+                : clientEmailPayloadSchema.safeParse(emailApprovalRow.payload);
             const emailSkipReason =
               emailSkipEvent?.payload.reason === "NO_MISSING_ITEMS" ||
               emailSkipEvent?.payload.reason === "NO_RECIPIENT"
@@ -655,8 +647,7 @@ export const ClaimsRepositoryLive = Layer.effect(
                         : {
                             status: emailOutboxRow.status,
                             sentAt: emailOutboxRow.sentAt,
-                            providerMessageId:
-                              emailOutboxRow.providerMessageId,
+                            providerMessageId: emailOutboxRow.providerMessageId,
                           },
                     skippedReason: null,
                   };
@@ -667,8 +658,7 @@ export const ClaimsRepositoryLive = Layer.effect(
                 verdict: coverageAssessments.verdict,
                 summary: coverageAssessments.summary,
                 confidence: coverageAssessments.confidence,
-                notificationDeadline:
-                  coverageAssessments.notificationDeadline,
+                notificationDeadline: coverageAssessments.notificationDeadline,
                 createdAt: coverageAssessments.createdAt,
               })
               .from(coverageAssessments)
@@ -856,8 +846,8 @@ export const ClaimsRepositoryLive = Layer.effect(
                   : formMissingRequiredKeys.length > 0
                     ? "NEEDS_INPUT"
                     : "FILLED";
-            const formFieldViews: ClaimFormFieldView[] =
-              formFieldRows.flatMap((field) => {
+            const formFieldViews: ClaimFormFieldView[] = formFieldRows.flatMap(
+              (field) => {
                 if (!isClaimFormFieldKey(field.fieldKey)) {
                   return [];
                 }
@@ -891,7 +881,8 @@ export const ClaimsRepositoryLive = Layer.effect(
                     updatedBy: field.updatedBy,
                   },
                 ];
-              });
+              },
+            );
 
             const form: ClaimFormView = {
               status: formStatus,
@@ -1068,8 +1059,7 @@ export const ClaimsRepositoryLive = Layer.effect(
               claim,
               events: page,
               total: countRow?.value ?? 0,
-              nextBeforeSeq:
-                hasMore && page.length > 0 ? page[0].seq : null,
+              nextBeforeSeq: hasMore && page.length > 0 ? page[0].seq : null,
             };
           },
           catch: (cause) => new DatabaseError({ cause }),

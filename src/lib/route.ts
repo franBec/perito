@@ -11,8 +11,7 @@ export function routeHandler<Context>(
   handler: RouteHandler<Context>,
 ): RouteHandler<Context> {
   return async (request, context) => {
-    const traceId =
-      request.headers.get("x-request-id") ?? crypto.randomUUID();
+    const traceId = request.headers.get("x-request-id") ?? crypto.randomUUID();
 
     try {
       const response = await handler(request, context);

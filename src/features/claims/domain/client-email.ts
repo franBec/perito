@@ -11,8 +11,7 @@ export const CLIENT_EMAIL_SUBJECT_PREFIX = "Pedido de documentos — sinistro";
  */
 export const CLIENT_EMAIL_ITEM_LABELS = {
   CLAIM_FORM: "o formulário de participação",
-  FRIENDLY_STATEMENT:
-    "a declaração amigável assinada por ambos os condutores",
+  FRIENDLY_STATEMENT: "a declaração amigável assinada por ambos os condutores",
   PHOTOS: "fotografias dos danos",
   ESTIMATE: "o orçamento ou a fatura da reparação",
   DRIVING_LICENSE: "a cópia da carta de condução",
@@ -22,9 +21,8 @@ export const CLIENT_EMAIL_ITEM_LABELS = {
 
 export function clientEmailItemLabel(key: string): string {
   return (
-    CLIENT_EMAIL_ITEM_LABELS[
-      key as keyof typeof CLIENT_EMAIL_ITEM_LABELS
-    ] ?? "um documento adicional"
+    CLIENT_EMAIL_ITEM_LABELS[key as keyof typeof CLIENT_EMAIL_ITEM_LABELS] ??
+    "um documento adicional"
   );
 }
 
@@ -62,9 +60,7 @@ export function buildClientEmailDraft(input: {
     input.plate === null
       ? `No seguimento do sinistro, verificámos que ${plural ? "faltam os seguintes documentos" : "falta o seguinte documento"}:`
       : `No seguimento do sinistro relativo ao veículo com a matrícula ${input.plate}, verificámos que ${plural ? "faltam os seguintes documentos" : "falta o seguinte documento"}:`;
-  const lines = ordered.map(
-    (item) => `- ${clientEmailItemLabel(item.key)};`,
-  );
+  const lines = ordered.map((item) => `- ${clientEmailItemLabel(item.key)};`);
   const body = [
     `Caro(a) ${clientName},`,
     "",

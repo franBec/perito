@@ -18,14 +18,11 @@ When("I open the case timeline", async ({ page }) => {
   ]);
 });
 
-Then(
-  "I see the timeline event {string}",
-  async ({ page }, label: string) => {
-    await expect(
-      page.getByTestId("timeline-event").filter({ hasText: label }).first(),
-    ).toBeVisible();
-  },
-);
+Then("I see the timeline event {string}", async ({ page }, label: string) => {
+  await expect(
+    page.getByTestId("timeline-event").filter({ hasText: label }).first(),
+  ).toBeVisible();
+});
 
 Then("I see the audit status {string}", async ({ page }, status: string) => {
   await expect(page.getByTestId("claim-audit-badge")).toHaveText(status);
@@ -46,12 +43,9 @@ When(
   },
 );
 
-Then(
-  "I see the trace run kind {string}",
-  async ({ page }, kind: string) => {
-    await expect(page.getByTestId("trace-run-kind")).toHaveText(kind);
-  },
-);
+Then("I see the trace run kind {string}", async ({ page }, kind: string) => {
+  await expect(page.getByTestId("trace-run-kind")).toHaveText(kind);
+});
 
 Then("I see a trace step", async ({ page }) => {
   await expect(page.getByTestId("trace-step").first()).toBeVisible();
@@ -62,9 +56,7 @@ Then("I see a trace call", async ({ page }) => {
 });
 
 When("I download the trace JSON", async ({ page }) => {
-  const href = await page
-    .getByTestId("trace-download")
-    .getAttribute("href");
+  const href = await page.getByTestId("trace-download").getAttribute("href");
 
   expect(href).not.toBeNull();
 

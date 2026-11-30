@@ -298,10 +298,7 @@ function DocumentsCard({
                         <DocumentStatus document={document} />
                       </TableCell>
                       <TableCell className="py-3 text-right">
-                        <DocumentAction
-                          claimId={claimId}
-                          document={document}
-                        />
+                        <DocumentAction claimId={claimId} document={document} />
                       </TableCell>
                     </TableRow>
                   ))}
@@ -329,10 +326,7 @@ function DocumentsCard({
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <DocumentStatus document={document} />
-                    <DocumentAction
-                      claimId={claimId}
-                      document={document}
-                    />
+                    <DocumentAction claimId={claimId} document={document} />
                   </div>
                 </li>
               ))}
@@ -444,11 +438,7 @@ export default async function ClaimDetailPage({
         coverage={claim.coverage}
       />
 
-      <ClaimFormCard
-        claimId={claim.id}
-        state={claim.state}
-        form={claim.form}
-      />
+      <ClaimFormCard claimId={claim.id} state={claim.state} form={claim.form} />
 
       <ClaimSubmissionCard
         claimId={claim.id}
@@ -465,9 +455,7 @@ export default async function ClaimDetailPage({
         state={claim.state}
         facts={claim.facts}
         documents={claim.documents}
-        factsRun={
-          claim.runs.find((run) => run.kind === "CLAIM_FACTS") ?? null
-        }
+        factsRun={claim.runs.find((run) => run.kind === "CLAIM_FACTS") ?? null}
       />
 
       {claim.runs.length === 0 ? (

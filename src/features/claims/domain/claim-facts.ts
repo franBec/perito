@@ -149,10 +149,7 @@ export function claimFactsShapeIssues(facts: ClaimFacts): ClaimFactsIssue[] {
       continue;
     }
 
-    if (
-      typeof fact.value === "string" &&
-      fact.value.trim().length === 0
-    ) {
+    if (typeof fact.value === "string" && fact.value.trim().length === 0) {
       issues.push({
         field,
         code: "EMPTY_VALUE",

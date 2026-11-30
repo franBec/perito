@@ -1,9 +1,7 @@
 export type PdfFailureReason = "ENCRYPTED" | "BROKEN";
 
 export type DocumentExtractionFailureReason =
-  | PdfFailureReason
-  | "UNSUPPORTED"
-  | "READ_FAILED";
+  PdfFailureReason | "UNSUPPORTED" | "READ_FAILED";
 
 const EXTRACTION_MESSAGES: Record<DocumentExtractionFailureReason, string> = {
   ENCRYPTED: "The PDF is password-protected.",

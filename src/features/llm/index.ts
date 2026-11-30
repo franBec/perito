@@ -13,7 +13,4 @@ export type {
   SensitiveRedactor,
   SensitiveValues,
 } from "./domain/redaction";
-export {
-  REDACTION_KINDS,
-  createSensitiveRedactor,
-} from "./domain/redaction";
+export { REDACTION_KINDS, createSensitiveRedactor } from "./domain/redaction";

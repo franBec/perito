@@ -26,15 +26,14 @@ Then(
   },
 );
 
-When(
-  "I attach the packet with the wrong policy number",
-  async ({ page }) => {
-    await page.locator('input[type="file"]').setInputFiles([
+When("I attach the packet with the wrong policy number", async ({ page }) => {
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles([
       path.join(demoPacketDirectory, "policy-wrong-number.pdf"),
       path.join(demoPacketDirectory, "invoice.pdf"),
     ]);
-  },
-);
+});
 
 When(
   "I open the policy clause citation for {string}",

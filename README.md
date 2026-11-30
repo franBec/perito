@@ -134,7 +134,6 @@ Deployment: `docs/coolify.md`.
 
 Start a branch with `pnpm feature:branch "slug"` or `pnpm fix:branch "slug"`.
 
-
 ## Architecture
 
 ```text

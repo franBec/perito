@@ -4,10 +4,7 @@ import type { AppError } from "@/lib/errors";
 
 import type { ClaimState } from "../../domain/claim";
 import type { AgentRunStatus } from "../../domain/agent-trace";
-import type {
-  CoverageTopic,
-  PolicyClause,
-} from "../../domain/policy-clauses";
+import type { CoverageTopic, PolicyClause } from "../../domain/policy-clauses";
 import type { DocumentKind } from "../../domain/document";
 import type {
   AgentLlmCallRecord,
@@ -95,9 +92,7 @@ export type SavePolicyClausesFailureInput = {
 };
 
 export type PolicyClausesSkipReason =
-  | "NOT_MATCHED"
-  | "NO_POLICY_DOCUMENT"
-  | "NO_POLICY_TEXT";
+  "NOT_MATCHED" | "NO_POLICY_DOCUMENT" | "NO_POLICY_TEXT";
 
 export type SavePolicyClausesResult =
   | { applied: true; clauseCount: number }

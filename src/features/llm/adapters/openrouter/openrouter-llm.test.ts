@@ -69,9 +69,7 @@ describe("openrouter llm adapter", () => {
     expect(error).toBeInstanceOf(LlmTransientError);
 
     if (!(error instanceof LlmTransientError)) {
-      throw new Error(
-        `Expected a transient LLM error, received ${error._tag}`,
-      );
+      throw new Error(`Expected a transient LLM error, received ${error._tag}`);
     }
 
     expect(error.message).toBe("The OpenRouter request timed out.");

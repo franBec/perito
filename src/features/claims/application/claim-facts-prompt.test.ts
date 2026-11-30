@@ -51,7 +51,9 @@ describe("claim facts prompt", () => {
     expect(built.prompt).not.toContain("999999990");
     expect(built.prompt).not.toContain("marta.silva@example.test");
     expect(built.prompt).not.toContain("+351 900 000 001");
-    expect(built.prompt).toContain("Claim type: AUTO_COLLISION (auto collision)");
+    expect(built.prompt).toContain(
+      "Claim type: AUTO_COLLISION (auto collision)",
+    );
     expect(built.metadata.documents.map((document) => document.id)).toEqual([
       "doc-policy",
       "doc-invoice",
@@ -77,9 +79,7 @@ describe("claim facts prompt", () => {
       ],
     });
 
-    expect(built.prompt).toContain(
-      "[truncated: 500 characters omitted]",
-    );
+    expect(built.prompt).toContain("[truncated: 500 characters omitted]");
     expect(built.metadata.documents[0].pages[0].text).toHaveLength(
       MAX_PAGE_PROMPT_CHARS,
     );
@@ -104,9 +104,7 @@ describe("claim facts prompt", () => {
 
     expect(MAX_TOTAL_PROMPT_CHARS).toBe(MAX_PAGE_PROMPT_CHARS * 5);
     expect(built.pageCount).toBe(5);
-    expect(built.prompt).toContain(
-      "[1 page(s) omitted by the input limit]",
-    );
+    expect(built.prompt).toContain("[1 page(s) omitted by the input limit]");
     expect(built.metadata.documents[0].pages).toHaveLength(5);
   });
 

@@ -31,9 +31,9 @@ describe("rejectReasonSchema", () => {
   it("requires a non-empty reason", () => {
     expect(rejectReasonSchema.safeParse("").success).toBe(false);
     expect(rejectReasonSchema.safeParse("   ").success).toBe(false);
-    expect(
-      rejectReasonSchema.safeParse("Pedido desnecessário.").success,
-    ).toBe(true);
+    expect(rejectReasonSchema.safeParse("Pedido desnecessário.").success).toBe(
+      true,
+    );
   });
 
   it("caps the reason length", () => {

@@ -91,10 +91,7 @@ function ClauseSection({
 
   if (clauses.status === "READY") {
     return (
-      <section
-        data-testid="policy-clauses"
-        className="mt-4 border-t pt-4"
-      >
+      <section data-testid="policy-clauses" className="mt-4 border-t pt-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-medium">Coverage clauses</h3>
           <span className="text-xs text-muted-foreground">
@@ -105,11 +102,7 @@ function ClauseSection({
         </div>
         <ul className="mt-2 divide-y">
           {clauses.items.map((clause) => (
-            <ClauseItem
-              key={clause.id}
-              claimId={claimId}
-              clause={clause}
-            />
+            <ClauseItem key={clause.id} claimId={claimId} clause={clause} />
           ))}
         </ul>
       </section>
@@ -121,14 +114,12 @@ function ClauseSection({
   if (clauses.status === "FAILED") {
     message = `Clause extraction failed: ${clauses.error ?? "Unknown clause extraction error."}`;
   } else if (clauses.skippedReason === "NO_POLICY_DOCUMENT") {
-    message =
-      "No policy PDF in the packet. Add one to get clause citations.";
+    message = "No policy PDF in the packet. Add one to get clause citations.";
   } else if (clauses.skippedReason === "NO_POLICY_TEXT") {
     message =
       "The policy PDF has no text layer, so no clause citations were extracted.";
   } else if (!clauses.hasPolicyDocument) {
-    message =
-      "No policy PDF in the packet. Add one to get clause citations.";
+    message = "No policy PDF in the packet. Add one to get clause citations.";
   } else {
     message = "Coverage clauses are being extracted.";
   }

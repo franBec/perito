@@ -89,7 +89,10 @@ export default async function ClaimRunTracePage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge data-testid="trace-run-status" variant={runStatusVariant(run.status)}>
+          <Badge
+            data-testid="trace-run-status"
+            variant={runStatusVariant(run.status)}
+          >
             {run.status}
           </Badge>
           <a

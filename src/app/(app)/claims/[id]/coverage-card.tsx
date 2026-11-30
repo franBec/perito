@@ -192,18 +192,14 @@ export function CoverageCard({
                 href={`/claims/${claimId}/documents/${coverage.deadlineCitation.documentId}?page=${coverage.deadlineCitation.pageNumber}`}
                 className="block text-xs underline underline-offset-2 hover:text-muted-foreground"
               >
-                Deadline cited in Cláusula{" "}
-                {coverage.deadlineCitation.clauseRef}
+                Deadline cited in Cláusula {coverage.deadlineCitation.clauseRef}
               </Link>
             ) : null}
           </div>
         ) : null}
 
         {coverage.citations.length > 0 ? (
-          <section
-            data-testid="coverage-citations"
-            className="border-t pt-3"
-          >
+          <section data-testid="coverage-citations" className="border-t pt-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">Cited clauses</h3>
               <span className="text-xs text-muted-foreground">

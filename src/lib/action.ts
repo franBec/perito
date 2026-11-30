@@ -8,8 +8,7 @@ import { isNextControlFlow } from "./framework-errors";
 import { logger } from "./logger";
 
 export type ActionResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: AppErrorShape };
+  { ok: true; data: T } | { ok: false; error: AppErrorShape };
 
 export type FormState = {
   error: AppErrorShape | null;

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCoveragePrompt, COVERAGE_PROMPT_VERSION } from "./coverage-prompt";
+import {
+  buildCoveragePrompt,
+  COVERAGE_PROMPT_VERSION,
+} from "./coverage-prompt";
 
 const clauses = [
   {

@@ -7,9 +7,7 @@ import {
   clientEmailPayloadSchema,
 } from "./client-email";
 
-const missingFriendlyStatement = [
-  { key: "FRIENDLY_STATEMENT", position: 1 },
-];
+const missingFriendlyStatement = [{ key: "FRIENDLY_STATEMENT", position: 1 }];
 
 describe("client email labels", () => {
   it("covers every checklist item key in PT-PT", () => {

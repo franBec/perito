@@ -110,7 +110,9 @@ export const workerHandlers: JobHandlers<AppServices> = {
 
     if (!parsed.success) {
       return Effect.fail(
-        new InternalError({ message: "Invalid document checklist job payload" }),
+        new InternalError({
+          message: "Invalid document checklist job payload",
+        }),
       );
     }
 

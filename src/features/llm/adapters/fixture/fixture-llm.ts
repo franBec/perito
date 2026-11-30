@@ -254,8 +254,7 @@ export function fixtureCoverageTopic(text: string): string {
 }
 
 const CLAUSE_HEADING = /^Cl[áa]usula\s+([0-9]+(?:\.[0-9]+)*)\s*$/i;
-const CLAUSE_INLINE =
-  /^Cl[áa]usula\s+([0-9]+(?:\.[0-9]+)*)\s*[-–—:]\s*(.+)$/i;
+const CLAUSE_INLINE = /^Cl[áa]usula\s+([0-9]+(?:\.[0-9]+)*)\s*[-–—:]\s*(.+)$/i;
 
 export function generateFixturePolicyClauses(
   metadata: LlmGenerateObjectInput<unknown>["metadata"],

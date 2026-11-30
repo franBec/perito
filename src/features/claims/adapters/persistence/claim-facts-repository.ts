@@ -16,11 +16,7 @@ import {
   policies,
 } from "@/db/schema";
 import { Db } from "@/effect/services/db";
-import {
-  ConflictError,
-  DatabaseError,
-  NotFoundError,
-} from "@/lib/errors";
+import { ConflictError, DatabaseError, NotFoundError } from "@/lib/errors";
 
 import {
   ClaimFactsRepository,

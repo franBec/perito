@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  useRef,
-  useState,
-  type DragEvent,
-  type FormEvent,
-} from "react";
+import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -111,8 +106,7 @@ export function ClaimIntakeForm() {
       });
 
       const payload = (await response.json().catch(() => null)) as
-        | ({ id?: string } & Problem)
-        | null;
+        ({ id?: string } & Problem) | null;
 
       if (!response.ok) {
         setError(
@@ -146,9 +140,7 @@ export function ClaimIntakeForm() {
       const result = await loadDemoPacketAction();
 
       if (!result.ok) {
-        setError(
-          result.error.fields?.files?.[0] ?? result.error.message,
-        );
+        setError(result.error.fields?.files?.[0] ?? result.error.message);
         return;
       }
 

@@ -171,7 +171,10 @@ export const PolicyClausesRepositoryLive = Layer.effect(
                 .for("update");
 
               if (claimRow?.policyId !== input.policyId) {
-                return { applied: false as const, reason: "POLICY_CHANGED" as const };
+                return {
+                  applied: false as const,
+                  reason: "POLICY_CHANGED" as const,
+                };
               }
 
               const [existingClause] = await tx
@@ -300,7 +303,10 @@ export const PolicyClausesRepositoryLive = Layer.effect(
                   .onConflictDoNothing({ target: jobs.idempotencyKey });
               }
 
-              return { applied: true as const, clauseCount: input.clauses.length };
+              return {
+                applied: true as const,
+                clauseCount: input.clauses.length,
+              };
             });
 
             return saved;

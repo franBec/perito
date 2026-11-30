@@ -95,12 +95,14 @@ function success(input: ClaimFacts, modelId = "test/primary") {
   return Effect.succeed(generation(input, modelId));
 }
 
-function invalid(message = "invalid output"): Effect.Effect<never, LlmCallError> {
+function invalid(
+  message = "invalid output",
+): Effect.Effect<never, LlmCallError> {
   return Effect.fail(
     new LlmInvalidOutputError({
       message,
       modelId: "test/primary",
-      rawText: "{\"not\":\"facts\"}",
+      rawText: '{"not":"facts"}',
     }),
   );
 }
@@ -112,7 +114,9 @@ function transient(): Effect.Effect<never, LlmCallError> {
 }
 
 function run(
-  responses: Array<() => Effect.Effect<ReturnType<typeof generation>, LlmCallError>>,
+  responses: Array<
+    () => Effect.Effect<ReturnType<typeof generation>, LlmCallError>
+  >,
 ) {
   const calls: ClaimFactsCallInput[] = [];
   let index = 0;
@@ -137,9 +141,7 @@ function run(
 
       return response();
     },
-  }).pipe(
-    Effect.map((result) => ({ result, calls })),
-  );
+  }).pipe(Effect.map((result) => ({ result, calls })));
 }
 
 describe("claim facts llm orchestration", () => {
@@ -154,9 +156,7 @@ describe("claim facts llm orchestration", () => {
 
       if (result.status === "SUCCESS") {
         expect(result.facts.plate.value).toBe("AA-12-BB");
-        expect(result.facts.plate.citation?.quote).toBe(
-          "Matrícula: AA-12-BB",
-        );
+        expect(result.facts.plate.citation?.quote).toBe("Matrícula: AA-12-BB");
         expect(result.needsHuman).toBe(false);
         expect(result.calls).toHaveLength(1);
       }

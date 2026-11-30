@@ -88,67 +88,31 @@ describe("claim facts sorting", () => {
 
   it("sorts by field label", () => {
     expect(
-      fields(
-        sortClaimFacts(base, { key: "field", direction: "asc" }),
-      ),
-    ).toEqual([
-      "description",
-      "insuredName",
-      "nif",
-      "plate",
-      "policyNumber",
-    ]);
+      fields(sortClaimFacts(base, { key: "field", direction: "asc" })),
+    ).toEqual(["description", "insuredName", "nif", "plate", "policyNumber"]);
   });
 
   it("sorts confidence weakest first and keeps optional missing last", () => {
     expect(
-      fields(
-        sortClaimFacts(base, { key: "confidence", direction: "asc" }),
-      ),
-    ).toEqual([
-      "plate",
-      "insuredName",
-      "policyNumber",
-      "description",
-      "nif",
-    ]);
+      fields(sortClaimFacts(base, { key: "confidence", direction: "asc" })),
+    ).toEqual(["plate", "insuredName", "policyNumber", "description", "nif"]);
   });
 
   it("sorts confidence strongest first and keeps optional missing last", () => {
     expect(
-      fields(
-        sortClaimFacts(base, { key: "confidence", direction: "desc" }),
-      ),
-    ).toEqual([
-      "description",
-      "policyNumber",
-      "insuredName",
-      "plate",
-      "nif",
-    ]);
+      fields(sortClaimFacts(base, { key: "confidence", direction: "desc" })),
+    ).toEqual(["description", "policyNumber", "insuredName", "plate", "nif"]);
   });
 
   it("sorts values and keeps nulls last", () => {
     expect(
       fields(sortClaimFacts(base, { key: "value", direction: "asc" })),
-    ).toEqual([
-      "plate",
-      "policyNumber",
-      "insuredName",
-      "description",
-      "nif",
-    ]);
+    ).toEqual(["plate", "policyNumber", "insuredName", "description", "nif"]);
   });
 
   it("sorts evidence by filename and page and keeps missing last", () => {
     expect(
       fields(sortClaimFacts(base, { key: "evidence", direction: "asc" })),
-    ).toEqual([
-      "plate",
-      "description",
-      "policyNumber",
-      "insuredName",
-      "nif",
-    ]);
+    ).toEqual(["plate", "description", "policyNumber", "insuredName", "nif"]);
   });
 });

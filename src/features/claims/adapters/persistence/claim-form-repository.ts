@@ -15,11 +15,7 @@ import {
   policies,
 } from "@/db/schema";
 import { Db } from "@/effect/services/db";
-import {
-  ConflictError,
-  DatabaseError,
-  NotFoundError,
-} from "@/lib/errors";
+import { ConflictError, DatabaseError, NotFoundError } from "@/lib/errors";
 
 import {
   ClaimFormRepository,
@@ -48,7 +44,9 @@ function formGuard(
   }
 
   return {
-    reason: PAST_FORM_STATES.includes(state) ? "ALREADY_PAST_FORM" : "NOT_COVERED",
+    reason: PAST_FORM_STATES.includes(state)
+      ? "ALREADY_PAST_FORM"
+      : "NOT_COVERED",
   };
 }
 
@@ -155,7 +153,10 @@ export const ClaimFormRepositoryLive = Layer.effect(
                   };
 
             const [failureRow] = await db
-              .select({ payload: caseEvents.payload, createdAt: caseEvents.createdAt })
+              .select({
+                payload: caseEvents.payload,
+                createdAt: caseEvents.createdAt,
+              })
               .from(caseEvents)
               .where(
                 and(
@@ -184,7 +185,8 @@ export const ClaimFormRepositoryLive = Layer.effect(
                 filledRow.createdAt.getTime() > failureRow.createdAt.getTime())
                 ? null
                 : {
-                    reason: stringOrNull(failureRow.payload.reason) ?? "UNKNOWN",
+                    reason:
+                      stringOrNull(failureRow.payload.reason) ?? "UNKNOWN",
                     message:
                       stringOrNull(failureRow.payload.message) ??
                       "The claim form could not be filled.",

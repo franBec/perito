@@ -4,11 +4,7 @@ export const APPROVAL_TYPES = ["EMAIL_SEND", "CLAIM_SUBMIT"] as const;
 
 export type ApprovalType = (typeof APPROVAL_TYPES)[number];
 
-export const APPROVAL_STATUSES = [
-  "PENDING",
-  "APPROVED",
-  "REJECTED",
-] as const;
+export const APPROVAL_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const;
 
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 

@@ -1,10 +1,6 @@
 import type { ClaimFactView } from "@/features/claims";
 
-export type ClaimFactsSortKey =
-  | "field"
-  | "value"
-  | "confidence"
-  | "evidence";
+export type ClaimFactsSortKey = "field" | "value" | "confidence" | "evidence";
 
 export type ClaimFactsSortDirection = "asc" | "desc";
 
@@ -33,14 +29,10 @@ export function sortClaimFacts(
     (originalIndex.get(left.field) ?? 0) -
     (originalIndex.get(right.field) ?? 0);
 
-  const compare = (
-    left: ClaimFactView,
-    right: ClaimFactView,
-  ): number => {
+  const compare = (left: ClaimFactView, right: ClaimFactView): number => {
     if (sort.key === "field") {
       return (
-        collator.compare(left.label, right.label) ||
-        originalOrder(left, right)
+        collator.compare(left.label, right.label) || originalOrder(left, right)
       );
     }
 
@@ -95,8 +87,7 @@ export function sortClaimFacts(
       (collator.compare(
         leftCitation.documentFilename,
         rightCitation.documentFilename,
-      ) ||
-        leftCitation.pageNumber - rightCitation.pageNumber) * direction ||
+      ) || leftCitation.pageNumber - rightCitation.pageNumber) * direction ||
       originalOrder(left, right)
     );
   };

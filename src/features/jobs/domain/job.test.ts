@@ -26,31 +26,26 @@ describe("job backoff", () => {
 
 describe("retry classification", () => {
   it("retries a retryable failure below max attempts", () => {
-    expect(
-      shouldRetry({ attempts: 1, maxAttempts: 5, retryable: true }),
-    ).toBe(true);
+    expect(shouldRetry({ attempts: 1, maxAttempts: 5, retryable: true })).toBe(
+      true,
+    );
   });
 
   it("stops on the last attempt", () => {
-    expect(
-      shouldRetry({ attempts: 5, maxAttempts: 5, retryable: true }),
-    ).toBe(false);
+    expect(shouldRetry({ attempts: 5, maxAttempts: 5, retryable: true })).toBe(
+      false,
+    );
   });
 
   it("never retries a terminal failure", () => {
-    expect(
-      shouldRetry({ attempts: 1, maxAttempts: 5, retryable: false }),
-    ).toBe(false);
+    expect(shouldRetry({ attempts: 1, maxAttempts: 5, retryable: false })).toBe(
+      false,
+    );
   });
 });
 
 describe("job statuses", () => {
   it("lists the durable lifecycle states", () => {
-    expect(JOB_STATUSES).toEqual([
-      "PENDING",
-      "RUNNING",
-      "COMPLETED",
-      "DEAD",
-    ]);
+    expect(JOB_STATUSES).toEqual(["PENDING", "RUNNING", "COMPLETED", "DEAD"]);
   });
 });

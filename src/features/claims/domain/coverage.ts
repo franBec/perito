@@ -278,7 +278,10 @@ export function coverageAssessmentIssues(
       });
     }
 
-    if (clause !== undefined && clause.coverageTopic !== "NOTIFICATION_DEADLINE") {
+    if (
+      clause !== undefined &&
+      clause.coverageTopic !== "NOTIFICATION_DEADLINE"
+    ) {
       issues.push({
         code: "DEADLINE_REF_NOT_DEADLINE",
         message: `clause ${assessment.notificationClauseRef} is not a notification deadline clause`,
@@ -411,7 +414,10 @@ export function detectPromptInjection(input: {
   }
 
   for (const clause of input.clauseTitles) {
-    const hit = firstInjection(clause.title, `clause ${clause.clauseRef} title`);
+    const hit = firstInjection(
+      clause.title,
+      `clause ${clause.clauseRef} title`,
+    );
 
     if (hit !== null) {
       return hit;
@@ -419,7 +425,10 @@ export function detectPromptInjection(input: {
   }
 
   for (const clause of input.clauseQuotes) {
-    const hit = firstInjection(clause.quote, `clause ${clause.clauseRef} quote`);
+    const hit = firstInjection(
+      clause.quote,
+      `clause ${clause.clauseRef} quote`,
+    );
 
     if (hit !== null) {
       return hit;
@@ -559,11 +568,7 @@ export function evaluateCoverageVerdict(
 }
 
 export type ClaimCoverageStatus =
-  | CoverageVerdict
-  | "NONE"
-  | "PENDING"
-  | "ESCALATED"
-  | "FAILED";
+  CoverageVerdict | "NONE" | "PENDING" | "ESCALATED" | "FAILED";
 
 const COVERAGE_REACHABLE_STATES: readonly ClaimState[] = [
   "READY",

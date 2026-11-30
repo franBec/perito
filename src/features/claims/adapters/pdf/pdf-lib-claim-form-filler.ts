@@ -32,10 +32,7 @@ const ASCII_FALLBACKS: Record<string, string> = {
  * cannot be encoded, and `setText` would throw mid-fill. Map the common ones and
  * drop anything else to a visible replacement.
  */
-export function sanitizeForStandardFont(
-  text: string,
-  font: PDFFont,
-): string {
+export function sanitizeForStandardFont(text: string, font: PDFFont): string {
   const cache = new Map<string, string>();
   let output = "";
 
@@ -79,7 +76,11 @@ export function wrapText(input: {
   maxLines?: number;
 }): string {
   const maxLines = input.maxLines ?? MAX_LINES;
-  const words = input.text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const words = input.text
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
   const lines: string[] = [];
   let current = "";
 

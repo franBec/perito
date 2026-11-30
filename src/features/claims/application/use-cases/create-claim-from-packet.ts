@@ -24,8 +24,7 @@ export type UploadLimits = {
 const MAX_SUBJECT_LENGTH = 200;
 const MAX_BODY_LENGTH = 10_000;
 const MAX_POLICY_NUMBER_LENGTH = 40;
-const MIME_REJECTION_MESSAGE =
-  "Only PDF, PNG and JPEG files are accepted.";
+const MIME_REJECTION_MESSAGE = "Only PDF, PNG and JPEG files are accepted.";
 
 export const createClaimFromPacket = Effect.fn("createClaimFromPacket")(
   function* (input: {

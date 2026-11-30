@@ -53,9 +53,8 @@ const {
   submissions,
 } = await import("../src/db/schema");
 const { runEffect } = await import("../src/effect/runtime");
-const { appendCaseEvents } = await import(
-  "../src/features/claims/adapters/persistence/case-event-log"
-);
+const { appendCaseEvents } =
+  await import("../src/features/claims/adapters/persistence/case-event-log");
 const { enqueueJob } = await import("../src/features/jobs");
 const {
   approveClientEmail,
@@ -73,7 +72,10 @@ const {
 const { runWorkerOnce } = await import("../src/worker/run");
 const { workerHandlers } = await import("../src/worker/handlers");
 
-function config(workerId: string, now: () => Date = () => new Date()): WorkerConfig {
+function config(
+  workerId: string,
+  now: () => Date = () => new Date(),
+): WorkerConfig {
   return {
     workerId,
     pollMs: 10,
@@ -120,7 +122,10 @@ async function echoCompletes() {
   const result = await runWorkerOnce(config("smoke-echo"), workerHandlers);
 
   assert(result.processed, "echo job was not processed");
-  assert(result.outcome === "COMPLETED", `expected COMPLETED, got ${result.outcome}`);
+  assert(
+    result.outcome === "COMPLETED",
+    `expected COMPLETED, got ${result.outcome}`,
+  );
 
   const row = await getJob(job.id);
   assert(row !== null, "echo job row is missing");
@@ -208,7 +213,10 @@ async function expiredLeaseIsReclaimed() {
   const result = await runWorkerOnce(config("smoke-lease"), workerHandlers);
 
   assert(result.processed, "expired lease job was not reclaimed");
-  assert(result.outcome === "COMPLETED", `expected COMPLETED, got ${result.outcome}`);
+  assert(
+    result.outcome === "COMPLETED",
+    `expected COMPLETED, got ${result.outcome}`,
+  );
 
   const row = await getJob(id);
   assert(row !== null, "lease job row is missing");
@@ -232,7 +240,10 @@ async function restartResumesQueuedWork() {
   );
 
   assert(result.processed, "queued job was not picked up after restart");
-  assert(result.outcome === "COMPLETED", `expected COMPLETED, got ${result.outcome}`);
+  assert(
+    result.outcome === "COMPLETED",
+    `expected COMPLETED, got ${result.outcome}`,
+  );
 
   const row = await getJob(job.id);
   assert(row !== null, "restart job row is missing");
@@ -299,7 +310,10 @@ async function claimTransitionWritesCaseEvent() {
     .where(eq(claims.id, TEST_CLAIM_ID));
 
   assert(claimRow !== undefined, "smoke claim row is missing");
-  assert(claimRow.state === "TRIAGED", `expected TRIAGED, got ${claimRow.state}`);
+  assert(
+    claimRow.state === "TRIAGED",
+    `expected TRIAGED, got ${claimRow.state}`,
+  );
   assert(claimRow.version === 2, `expected version 2, got ${claimRow.version}`);
 
   const events = await db
@@ -342,8 +356,14 @@ async function claimTransitionWritesCaseEvent() {
     .where(eq(caseEvents.claimId, TEST_CLAIM_ID))
     .orderBy(asc(caseEvents.seq));
 
-  assert(secondEvents.length === 2, `expected 2 events, got ${secondEvents.length}`);
-  assert(secondEvents[1].prevHash === events[0].hash, "prev hash chain mismatch");
+  assert(
+    secondEvents.length === 2,
+    `expected 2 events, got ${secondEvents.length}`,
+  );
+  assert(
+    secondEvents[1].prevHash === events[0].hash,
+    "prev hash chain mismatch",
+  );
   assert(
     secondEvents[1].hash !== null && secondEvents[1].hash.length === 64,
     "second event hash is missing",
@@ -451,13 +471,13 @@ async function enqueueIsIdempotent() {
 
   assert(first.id === second.id, "idempotent enqueue returned a different job");
 
-  const rows = await db
-    .select()
-    .from(jobs)
-    .where(eq(jobs.idempotencyKey, key));
+  const rows = await db.select().from(jobs).where(eq(jobs.idempotencyKey, key));
 
   assert(rows.length === 1, `expected 1 row, got ${rows.length}`);
-  assert(rows[0].status === "PENDING", `expected PENDING, got ${rows[0].status}`);
+  assert(
+    rows[0].status === "PENDING",
+    `expected PENDING, got ${rows[0].status}`,
+  );
 }
 
 async function brokenPdfDeadLettersAndWorkerSurvives() {
@@ -489,14 +509,15 @@ async function brokenPdfDeadLettersAndWorkerSurvives() {
   const [job] = await db
     .select()
     .from(jobs)
-    .where(
-      eq(jobs.idempotencyKey, `extract-document-pages:${document.id}`),
-    );
+    .where(eq(jobs.idempotencyKey, `extract-document-pages:${document.id}`));
 
   assert(job !== undefined, "extraction job row is missing");
   assert(job.status === "PENDING", `expected PENDING, got ${job.status}`);
 
-  const result = await runWorkerOnce(config("smoke-broken-pdf"), workerHandlers);
+  const result = await runWorkerOnce(
+    config("smoke-broken-pdf"),
+    workerHandlers,
+  );
 
   assert(result.processed, "broken PDF job was not processed");
   assert(result.outcome === "DEAD", `expected DEAD, got ${result.outcome}`);
@@ -536,7 +557,10 @@ async function brokenPdfDeadLettersAndWorkerSurvives() {
       ),
     );
 
-  assert(events.length === 1, `expected 1 extraction event, got ${events.length}`);
+  assert(
+    events.length === 1,
+    `expected 1 extraction event, got ${events.length}`,
+  );
   assert(events[0].actor === "worker", `unexpected actor: ${events[0].actor}`);
   assert(events[0].payload.reason === "BROKEN", "event reason mismatch");
 
@@ -555,11 +579,17 @@ async function brokenPdfDeadLettersAndWorkerSurvives() {
   );
 
   assert(after.processed, "worker stopped after the broken PDF");
-  assert(after.outcome === "COMPLETED", `expected COMPLETED, got ${after.outcome}`);
+  assert(
+    after.outcome === "COMPLETED",
+    `expected COMPLETED, got ${after.outcome}`,
+  );
 
   const echoRow = await getJob(echo.id);
   assert(echoRow !== null, "echo job row is missing");
-  assert(echoRow.status === "COMPLETED", `expected COMPLETED, got ${echoRow.status}`);
+  assert(
+    echoRow.status === "COMPLETED",
+    `expected COMPLETED, got ${echoRow.status}`,
+  );
 }
 
 async function demoPacketMatchesAndCitesClauses() {
@@ -624,11 +654,12 @@ async function demoPacketMatchesAndCitesClauses() {
     .select()
     .from(checklistItems)
     .where(eq(checklistItems.claimId, created.id));
-  const checklistByKey = new Map(
-    checklist.map((item) => [item.itemKey, item]),
-  );
+  const checklistByKey = new Map(checklist.map((item) => [item.itemKey, item]));
 
-  assert(checklist.length === 7, `expected 7 checklist items, got ${checklist.length}`);
+  assert(
+    checklist.length === 7,
+    `expected 7 checklist items, got ${checklist.length}`,
+  );
 
   const friendlyStatement = checklistByKey.get("FRIENDLY_STATEMENT");
 
@@ -671,11 +702,7 @@ async function demoPacketMatchesAndCitesClauses() {
     "estimate evidence is not invoice.pdf",
   );
 
-  for (const key of [
-    "CLAIM_FORM",
-    "DRIVING_LICENSE",
-    "VEHICLE_REGISTRATION",
-  ]) {
+  for (const key of ["CLAIM_FORM", "DRIVING_LICENSE", "VEHICLE_REGISTRATION"]) {
     const item = checklistByKey.get(key);
 
     assert(item !== undefined, `${key} item is missing`);
@@ -835,8 +862,14 @@ async function completePacketMovesChecklistToCoverageChecked() {
     .where(eq(coverageAssessments.claimId, created.id));
 
   assert(assessment !== undefined, "coverage assessment is missing");
-  assert(assessment.verdict === "COVERED", `unexpected verdict: ${assessment.verdict}`);
-  assert(assessment.confidence >= 70, `unexpected confidence: ${assessment.confidence}`);
+  assert(
+    assessment.verdict === "COVERED",
+    `unexpected verdict: ${assessment.verdict}`,
+  );
+  assert(
+    assessment.confidence >= 70,
+    `unexpected confidence: ${assessment.confidence}`,
+  );
   assert(
     assessment.notificationDeadline !== null,
     "coverage assessment has no notification deadline",
@@ -872,11 +905,17 @@ async function completePacketMovesChecklistToCoverageChecked() {
     .from(checklistItems)
     .where(eq(checklistItems.claimId, created.id));
 
-  assert(checklist.length === 7, `expected 7 checklist items, got ${checklist.length}`);
+  assert(
+    checklist.length === 7,
+    `expected 7 checklist items, got ${checklist.length}`,
+  );
 
   const required = checklist.filter((item) => item.required);
 
-  assert(required.length === 4, `expected 4 required items, got ${required.length}`);
+  assert(
+    required.length === 4,
+    `expected 4 required items, got ${required.length}`,
+  );
   assert(
     required.every((item) => item.status === "PRESENT"),
     "a required checklist item is not present",
@@ -944,7 +983,10 @@ async function completePacketMovesChecklistToCoverageChecked() {
     .from(jobs)
     .where(eq(jobs.id, repeat.id));
 
-  assert(repeatRow?.status === "COMPLETED", `expected COMPLETED, got ${repeatRow?.status}`);
+  assert(
+    repeatRow?.status === "COMPLETED",
+    `expected COMPLETED, got ${repeatRow?.status}`,
+  );
 
   const repeatAssessments = await db
     .select()
@@ -955,7 +997,10 @@ async function completePacketMovesChecklistToCoverageChecked() {
     .from(agentRuns)
     .where(eq(agentRuns.claimId, created.id));
 
-  assert(repeatAssessments.length === 1, "a repeated coverage job added an assessment");
+  assert(
+    repeatAssessments.length === 1,
+    "a repeated coverage job added an assessment",
+  );
   assert(
     repeatRuns.filter((run) => run.kind === "COVERAGE").length === 1,
     "a repeated coverage job added a coverage run",
@@ -1096,7 +1141,10 @@ async function claimFormFillsFromTheRecord() {
     (document) => document.kind === "CLAIM_FORM",
   );
 
-  assert(formDocuments.length === 1, `expected 1 claim form, got ${formDocuments.length}`);
+  assert(
+    formDocuments.length === 1,
+    `expected 1 claim form, got ${formDocuments.length}`,
+  );
 
   const formDocument = formDocuments[0];
 
@@ -1105,8 +1153,14 @@ async function claimFormFillsFromTheRecord() {
     formDocument.storageKey === `${claimId}/claim-form.pdf`,
     `unexpected claim form storage key: ${formDocument.storageKey}`,
   );
-  assert(formDocument.extractionStatus === "READY", "the claim form is not READY");
-  assert(formDocument.pageCount === 1, `unexpected page count: ${formDocument.pageCount}`);
+  assert(
+    formDocument.extractionStatus === "READY",
+    "the claim form is not READY",
+  );
+  assert(
+    formDocument.pageCount === 1,
+    `unexpected page count: ${formDocument.pageCount}`,
+  );
 
   const fields = await db
     .select()
@@ -1146,7 +1200,10 @@ async function claimFormFillsFromTheRecord() {
     .where(eq(checklistItems.claimId, claimId));
   const claimFormItem = checklist.find((item) => item.itemKey === "CLAIM_FORM");
 
-  assert(claimFormItem?.status === "PRESENT", `expected CLAIM_FORM PRESENT, got ${claimFormItem?.status}`);
+  assert(
+    claimFormItem?.status === "PRESENT",
+    `expected CLAIM_FORM PRESENT, got ${claimFormItem?.status}`,
+  );
   assert(
     claimFormItem.evidenceDocumentId === formDocument.id,
     "the checklist evidence is not the generated form",
@@ -1205,7 +1262,10 @@ async function claimFormAdvisorInputCompletesTheForm() {
     .from(claims)
     .where(eq(claims.id, claimId));
 
-  assert(claimRow?.state === "FORM_FILLED", `expected FORM_FILLED, got ${claimRow?.state}`);
+  assert(
+    claimRow?.state === "FORM_FILLED",
+    `expected FORM_FILLED, got ${claimRow?.state}`,
+  );
 
   const fields = await db
     .select()
@@ -1234,9 +1294,14 @@ async function claimFormAdvisorInputCompletesTheForm() {
   const claimFormDocuments = await db
     .select()
     .from(documents)
-    .where(and(eq(documents.claimId, claimId), eq(documents.kind, "CLAIM_FORM")));
+    .where(
+      and(eq(documents.claimId, claimId), eq(documents.kind, "CLAIM_FORM")),
+    );
 
-  assert(claimFormDocuments.length === 1, "regeneration duplicated the claim form");
+  assert(
+    claimFormDocuments.length === 1,
+    "regeneration duplicated the claim form",
+  );
 
   const events = await db
     .select()
@@ -1279,7 +1344,9 @@ async function claimFormFillIsIdempotent() {
   const claimFormDocuments = await db
     .select()
     .from(documents)
-    .where(and(eq(documents.claimId, claimId), eq(documents.kind, "CLAIM_FORM")));
+    .where(
+      and(eq(documents.claimId, claimId), eq(documents.kind, "CLAIM_FORM")),
+    );
   const fields = await db
     .select()
     .from(formFields)
@@ -1291,7 +1358,10 @@ async function claimFormFillIsIdempotent() {
 
   assert(claimFormDocuments.length === 1, "a repeated fill added a document");
   assert(fields.length === 10, `expected 10 form fields, got ${fields.length}`);
-  assert(claimRow?.state === "FORM_FILLED", `expected FORM_FILLED, got ${claimRow?.state}`);
+  assert(
+    claimRow?.state === "FORM_FILLED",
+    `expected FORM_FILLED, got ${claimRow?.state}`,
+  );
 }
 
 async function claimFormFileIsClaimScoped() {
@@ -1301,7 +1371,10 @@ async function claimFormFileIsClaimScoped() {
     .select()
     .from(documents)
     .where(
-      and(eq(documents.claimId, formSmokeClaimId), eq(documents.kind, "CLAIM_FORM")),
+      and(
+        eq(documents.claimId, formSmokeClaimId),
+        eq(documents.kind, "CLAIM_FORM"),
+      ),
     );
 
   assert(formDocument !== undefined, "the generated claim form is missing");
@@ -1316,7 +1389,9 @@ async function claimFormFileIsClaimScoped() {
   assert(file.mime === "application/pdf", `unexpected mime: ${file.mime}`);
   assert(file.bytes.byteLength > 0, "the served claim form is empty");
 
-  const otherClaimId = await createCompletePacketForSmoke("Smoke form ownership");
+  const otherClaimId = await createCompletePacketForSmoke(
+    "Smoke form ownership",
+  );
 
   let rejected = false;
 
@@ -1355,10 +1430,19 @@ async function clientEmailApprovalAndReplyFlow() {
     .where(eq(approvals.claimId, claimId));
   const approval = approvalRows[0];
 
-  assert(approvalRows.length === 1, `expected 1 approval, got ${approvalRows.length}`);
+  assert(
+    approvalRows.length === 1,
+    `expected 1 approval, got ${approvalRows.length}`,
+  );
   assert(approval !== undefined, "client email approval is missing");
-  assert(approval.type === "EMAIL_SEND", `unexpected approval type: ${approval.type}`);
-  assert(approval.status === "PENDING", `expected PENDING, got ${approval.status}`);
+  assert(
+    approval.type === "EMAIL_SEND",
+    `unexpected approval type: ${approval.type}`,
+  );
+  assert(
+    approval.status === "PENDING",
+    `expected PENDING, got ${approval.status}`,
+  );
   assert(
     typeof approval.payload.subject === "string" &&
       approval.payload.subject.startsWith("Pedido de documentos"),
@@ -1393,19 +1477,28 @@ async function clientEmailApprovalAndReplyFlow() {
     }),
   );
 
-  assert(approved.status === "APPROVED", `expected APPROVED, got ${approved.status}`);
+  assert(
+    approved.status === "APPROVED",
+    `expected APPROVED, got ${approved.status}`,
+  );
 
   const outboxRows = await db
     .select()
     .from(outbox)
     .where(eq(outbox.claimId, claimId));
 
-  assert(outboxRows.length === 1, `expected 1 outbox row, got ${outboxRows.length}`);
+  assert(
+    outboxRows.length === 1,
+    `expected 1 outbox row, got ${outboxRows.length}`,
+  );
 
   const outboxRow = outboxRows[0];
 
   assert(outboxRow !== undefined, "outbox row is missing");
-  assert(outboxRow.subject === editedSubject, "the edited subject was not preserved");
+  assert(
+    outboxRow.subject === editedSubject,
+    "the edited subject was not preserved",
+  );
   assert(outboxRow.body === editedBody, "the edited body was not preserved");
   assert(outboxRow.status === "SENT", `expected SENT, got ${outboxRow.status}`);
   assert(
@@ -1418,9 +1511,18 @@ async function clientEmailApprovalAndReplyFlow() {
     .from(approvals)
     .where(eq(approvals.id, approval.id));
 
-  assert(approvalAfter?.status === "APPROVED", "the approval was not marked APPROVED");
-  assert(approvalAfter?.decidedBy === actor, "the approval actor was not recorded");
-  assert(approvalAfter?.payload.body === editedBody, "the approval payload was not updated");
+  assert(
+    approvalAfter?.status === "APPROVED",
+    "the approval was not marked APPROVED",
+  );
+  assert(
+    approvalAfter?.decidedBy === actor,
+    "the approval actor was not recorded",
+  );
+  assert(
+    approvalAfter?.payload.body === editedBody,
+    "the approval payload was not updated",
+  );
 
   const approvedEvents = await db
     .select()
@@ -1429,8 +1531,7 @@ async function clientEmailApprovalAndReplyFlow() {
 
   assert(
     approvedEvents.some(
-      (event) =>
-        event.type === "CLIENT_EMAIL_SENT" && event.actor === actor,
+      (event) => event.type === "CLIENT_EMAIL_SENT" && event.actor === actor,
     ),
     "missing CLIENT_EMAIL_SENT event with the advisor actor",
   );
@@ -1489,7 +1590,10 @@ async function clientEmailApprovalAndReplyFlow() {
     .from(coverageAssessments)
     .where(eq(coverageAssessments.claimId, claimId));
 
-  assert(replyCoverage !== undefined, "coverage assessment is missing after the reply");
+  assert(
+    replyCoverage !== undefined,
+    "coverage assessment is missing after the reply",
+  );
   assert(
     replyCoverage.verdict === "COVERED",
     `unexpected coverage verdict: ${replyCoverage.verdict}`,
@@ -1590,7 +1694,10 @@ async function clientEmailRejectFlow() {
     }),
   );
 
-  assert(rejected.status === "REJECTED", `expected REJECTED, got ${rejected.status}`);
+  assert(
+    rejected.status === "REJECTED",
+    `expected REJECTED, got ${rejected.status}`,
+  );
 
   const [claimAfterReject] = await db
     .select()
@@ -1607,9 +1714,18 @@ async function clientEmailRejectFlow() {
     .from(approvals)
     .where(eq(approvals.id, approval.id));
 
-  assert(approvalAfter?.status === "REJECTED", "the approval was not marked REJECTED");
-  assert(approvalAfter?.reason === reason, "the rejection reason was not stored");
-  assert(approvalAfter?.decidedBy === actor, "the rejection actor was not recorded");
+  assert(
+    approvalAfter?.status === "REJECTED",
+    "the approval was not marked REJECTED",
+  );
+  assert(
+    approvalAfter?.reason === reason,
+    "the rejection reason was not stored",
+  );
+  assert(
+    approvalAfter?.decidedBy === actor,
+    "the rejection actor was not recorded",
+  );
 
   const outboxRows = await db
     .select()
@@ -1817,9 +1933,18 @@ async function coverageEscalatesOnInjury() {
     .from(agentRuns)
     .where(eq(agentRuns.claimId, claimId));
 
-  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
-  assert(escalation?.reason === "INJURY", `unexpected reason: ${escalation?.reason}`);
-  assert(assessment === undefined, "the injury case wrote a coverage assessment");
+  assert(
+    claimRow?.state === "NEEDS_HUMAN",
+    `expected NEEDS_HUMAN, got ${claimRow?.state}`,
+  );
+  assert(
+    escalation?.reason === "INJURY",
+    `unexpected reason: ${escalation?.reason}`,
+  );
+  assert(
+    assessment === undefined,
+    "the injury case wrote a coverage assessment",
+  );
   assert(run?.kind === "COVERAGE", `unexpected run kind: ${run?.kind}`);
   assert(run?.status === "ESCALATED", `unexpected run status: ${run?.status}`);
 
@@ -1863,12 +1988,18 @@ async function coverageEscalatesOnExclusion() {
     .from(coverageAssessments)
     .where(eq(coverageAssessments.claimId, claimId));
 
-  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(
+    claimRow?.state === "NEEDS_HUMAN",
+    `expected NEEDS_HUMAN, got ${claimRow?.state}`,
+  );
   assert(
     escalation?.reason === "COVERAGE_EXCLUSION",
     `unexpected reason: ${escalation?.reason}`,
   );
-  assert(assessment?.verdict === "NOT_COVERED", `unexpected verdict: ${assessment?.verdict}`);
+  assert(
+    assessment?.verdict === "NOT_COVERED",
+    `unexpected verdict: ${assessment?.verdict}`,
+  );
 
   const rows = await db
     .select()
@@ -1916,7 +2047,10 @@ async function coverageEscalatesWhenClausesAreMissing() {
     .from(coverageAssessments)
     .where(eq(coverageAssessments.claimId, claimId));
 
-  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(
+    claimRow?.state === "NEEDS_HUMAN",
+    `expected NEEDS_HUMAN, got ${claimRow?.state}`,
+  );
   assert(
     escalation?.reason === "COVERAGE_NO_CLAUSES",
     `unexpected reason: ${escalation?.reason}`,
@@ -2114,14 +2248,14 @@ async function submissionApprovalGatesTheRow() {
     .select()
     .from(approvals)
     .where(
-      and(
-        eq(approvals.claimId, claimId),
-        eq(approvals.type, "CLAIM_SUBMIT"),
-      ),
+      and(eq(approvals.claimId, claimId), eq(approvals.type, "CLAIM_SUBMIT")),
     );
 
   assert(approval !== undefined, "the submission approval is missing");
-  assert(approval.status === "PENDING", `expected PENDING, got ${approval.status}`);
+  assert(
+    approval.status === "PENDING",
+    `expected PENDING, got ${approval.status}`,
+  );
   assert(
     typeof approval.payload.sha256 === "string" &&
       approval.payload.sha256.length === 64,
@@ -2171,10 +2305,22 @@ async function submissionApprovalGatesTheRow() {
     .where(and(eq(jobs.claimId, claimId), eq(jobs.step, "submit-claim")));
 
   assert(rows.length === 1, `expected 1 submission, got ${rows.length}`);
-  assert(rows[0]?.status === "PENDING", `expected PENDING, got ${rows[0]?.status}`);
-  assert(rows[0]?.attempts === 0, `expected 0 attempts, got ${rows[0]?.attempts}`);
-  assert(submissionJobs.length === 1, `expected 1 job, got ${submissionJobs.length}`);
-  assert(submissionJobs[0]?.maxAttempts === 3, "the job has the wrong max attempts");
+  assert(
+    rows[0]?.status === "PENDING",
+    `expected PENDING, got ${rows[0]?.status}`,
+  );
+  assert(
+    rows[0]?.attempts === 0,
+    `expected 0 attempts, got ${rows[0]?.attempts}`,
+  );
+  assert(
+    submissionJobs.length === 1,
+    `expected 1 job, got ${submissionJobs.length}`,
+  );
+  assert(
+    submissionJobs[0]?.maxAttempts === 3,
+    "the job has the wrong max attempts",
+  );
   assert(submissionJobs[0]?.status === "PENDING", "the job is not pending");
 
   const events = await db
@@ -2197,7 +2343,9 @@ async function submissionApprovalGatesTheRow() {
 }
 
 async function submissionForcedOutageRetriesOnce() {
-  const claimId = await createFormFilledClaimForSmoke("Smoke submission outage");
+  const claimId = await createFormFilledClaimForSmoke(
+    "Smoke submission outage",
+  );
   const actor = "smoke-advisor@perito.pt";
 
   submissionSmokeClaimId = claimId;
@@ -2245,7 +2393,10 @@ async function submissionForcedOutageRetriesOnce() {
     .from(caseEvents)
     .where(eq(caseEvents.claimId, claimId));
 
-  assert(claimRow?.state === "SUBMITTED", `expected SUBMITTED, got ${claimRow?.state}`);
+  assert(
+    claimRow?.state === "SUBMITTED",
+    `expected SUBMITTED, got ${claimRow?.state}`,
+  );
   assert(row?.status === "SUBMITTED", `expected SUBMITTED, got ${row?.status}`);
   assert(row?.attempts === 2, `expected 2 attempts, got ${row?.attempts}`);
   assert(
@@ -2265,7 +2416,8 @@ async function submissionForcedOutageRetriesOnce() {
     "expected 1 SUBMISSION_RETRY event",
   );
   assert(
-    events.filter((event) => event.type === "SUBMISSION_SUCCEEDED").length === 1,
+    events.filter((event) => event.type === "SUBMISSION_SUCCEEDED").length ===
+      1,
     "expected 1 SUBMISSION_SUCCEEDED event",
   );
   assert(
@@ -2288,7 +2440,10 @@ async function submissionForcedOutageRetriesOnce() {
 }
 
 async function submissionDuplicateJobIsNoOp() {
-  assert(submissionSmokeClaimId !== null, "the submission smoke claim is missing");
+  assert(
+    submissionSmokeClaimId !== null,
+    "the submission smoke claim is missing",
+  );
 
   const claimId = submissionSmokeClaimId;
   const [before] = await db
@@ -2340,7 +2495,8 @@ async function submissionDuplicateJobIsNoOp() {
     "the duplicate added a submission attempt",
   );
   assert(
-    events.filter((event) => event.type === "SUBMISSION_SUCCEEDED").length === 1,
+    events.filter((event) => event.type === "SUBMISSION_SUCCEEDED").length ===
+      1,
     "the duplicate wrote a second success event",
   );
 }
@@ -2376,7 +2532,10 @@ async function submissionRejectsNonRetryable() {
     row?.lastError?.includes("400") === true,
     `unexpected last error: ${row?.lastError}`,
   );
-  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(
+    claimRow?.state === "NEEDS_HUMAN",
+    `expected NEEDS_HUMAN, got ${claimRow?.state}`,
+  );
   assert(job?.status === "DEAD", `expected DEAD, got ${job?.status}`);
   assert(job?.attempts === 1, `expected 1 job attempt, got ${job?.attempts}`);
   assert(
@@ -2415,7 +2574,10 @@ async function submissionMissingFormFailsTerminal() {
     .where(eq(caseEvents.claimId, claimId));
 
   assert(row?.status === "FAILED", `expected FAILED, got ${row?.status}`);
-  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(
+    claimRow?.state === "NEEDS_HUMAN",
+    `expected NEEDS_HUMAN, got ${claimRow?.state}`,
+  );
   assert(job?.status === "DEAD", `expected DEAD, got ${job?.status}`);
   assert(
     events.some(
@@ -2428,7 +2590,9 @@ async function submissionMissingFormFailsTerminal() {
 }
 
 async function submissionRejectWritesNoRow() {
-  const claimId = await createFormFilledClaimForSmoke("Smoke submission reject");
+  const claimId = await createFormFilledClaimForSmoke(
+    "Smoke submission reject",
+  );
   const actor = "smoke-advisor@perito.pt";
   const reason = "Franquia por confirmar com o cliente.";
 
@@ -2479,7 +2643,10 @@ async function submissionRejectWritesNoRow() {
 
   assert(rows.length === 0, "a rejected submission wrote a row");
   assert(submissionJobs.length === 0, "a rejected submission wrote a job");
-  assert(claimRow?.state === "NEEDS_HUMAN", `expected NEEDS_HUMAN, got ${claimRow?.state}`);
+  assert(
+    claimRow?.state === "NEEDS_HUMAN",
+    `expected NEEDS_HUMAN, got ${claimRow?.state}`,
+  );
   assert(approval?.status === "REJECTED", "the approval was not rejected");
   assert(approval?.reason === reason, "the rejection reason was not stored");
   assert(
@@ -2498,7 +2665,10 @@ async function submissionRejectWritesNoRow() {
 }
 
 const cases: readonly [string, () => Promise<void>][] = [
-  ["broken PDF dead-letters and the worker survives", brokenPdfDeadLettersAndWorkerSurvives],
+  [
+    "broken PDF dead-letters and the worker survives",
+    brokenPdfDeadLettersAndWorkerSurvives,
+  ],
   ["echo completes", echoCompletes],
   ["fail retries then dead-letters", failRetriesThenDeadLetters],
   ["terminal failure dead-letters immediately", terminalFailureDeadLetters],
@@ -2506,7 +2676,10 @@ const cases: readonly [string, () => Promise<void>][] = [
   ["restart resumes queued work", restartResumesQueuedWork],
   ["two workers do not duplicate", twoWorkersDoNotDuplicate],
   ["claim transition writes a case event", claimTransitionWritesCaseEvent],
-  ["audit chain detects tampering and tail deletion", auditChainDetectsTampering],
+  [
+    "audit chain detects tampering and tail deletion",
+    auditChainDetectsTampering,
+  ],
   ["enqueue is idempotent", enqueueIsIdempotent],
   [
     "demo packet matches, cites clauses and flags missing documents",

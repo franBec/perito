@@ -12,11 +12,7 @@ import {
   policies,
 } from "@/db/schema";
 import { Db } from "@/effect/services/db";
-import {
-  ConflictError,
-  DatabaseError,
-  NotFoundError,
-} from "@/lib/errors";
+import { ConflictError, DatabaseError, NotFoundError } from "@/lib/errors";
 
 import {
   ApprovalRepository,
@@ -34,9 +30,7 @@ type DecisionTransactionResult =
   | { kind: "conflict"; from: ClaimState; to: ClaimState }
   | { kind: "ok" };
 
-function toDecision(
-  status: ApprovalStatus,
-): "APPROVED" | "REJECTED" | null {
+function toDecision(status: ApprovalStatus): "APPROVED" | "REJECTED" | null {
   return status === "PENDING" ? null : status;
 }
 
@@ -413,9 +407,7 @@ export const ApprovalRepositoryLive = Layer.effect(
                   } as const;
                 }
 
-                if (
-                  !canTransitionClaimState("DOCS_PENDING", "NEEDS_HUMAN")
-                ) {
+                if (!canTransitionClaimState("DOCS_PENDING", "NEEDS_HUMAN")) {
                   return {
                     kind: "conflict",
                     from: "DOCS_PENDING",

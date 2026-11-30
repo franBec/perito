@@ -37,7 +37,8 @@ async function main() {
       continue;
     }
 
-    const head = audit.headHash === null ? "no head" : audit.headHash.slice(0, 12);
+    const head =
+      audit.headHash === null ? "no head" : audit.headHash.slice(0, 12);
     const detail = audit.detail === null ? "" : ` (${audit.detail})`;
 
     console.log(

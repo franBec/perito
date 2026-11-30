@@ -1,0 +1,20 @@
+# Generated and vendored output
+.next
+.features-gen
+playwright-report
+test-results
+artifacts
+coverage
+node_modules
+
+# Generated artifacts and data
+drizzle
+assets
+uploads
+pnpm-lock.yaml
+
+# shadcn/ui components are generated. Do not churn them.
+src/components/ui
+
+# Agent workspace and plan files are hand-written.
+.opencode

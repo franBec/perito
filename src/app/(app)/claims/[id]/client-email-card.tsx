@@ -45,9 +45,7 @@ function statusVariant(
   return "outline";
 }
 
-function skippedMessage(
-  reason: ClaimEmailView["skippedReason"],
-): string {
+function skippedMessage(reason: ClaimEmailView["skippedReason"]): string {
   if (reason === "NO_MISSING_ITEMS") {
     return "The draft was skipped because no required documents are missing.";
   }
@@ -75,9 +73,9 @@ export function ClientEmailCard({
   const [body, setBody] = useState(email.body ?? "");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<
-    "approve" | "reject" | "reply" | null
-  >(null);
+  const [pending, setPending] = useState<"approve" | "reject" | "reply" | null>(
+    null,
+  );
 
   const busy = pending !== null;
   const canDecide =
@@ -144,9 +142,7 @@ export function ClientEmailCard({
       });
 
       if (!result.ok) {
-        setError(
-          result.error.fields?.reason?.[0] ?? result.error.message,
-        );
+        setError(result.error.fields?.reason?.[0] ?? result.error.message);
         return;
       }
 
@@ -206,7 +202,10 @@ export function ClientEmailCard({
 
         {email.status === "PENDING" && email.approvalId !== null ? (
           <>
-            <p className="text-sm text-muted-foreground" data-testid="client-email-to">
+            <p
+              className="text-sm text-muted-foreground"
+              data-testid="client-email-to"
+            >
               To: {email.to ?? "unknown recipient"}
             </p>
 
@@ -274,7 +273,10 @@ export function ClientEmailCard({
           <>
             <div className="space-y-1 text-sm">
               <p className="font-medium">{email.subject}</p>
-              <p className="text-muted-foreground" data-testid="client-email-to">
+              <p
+                className="text-muted-foreground"
+                data-testid="client-email-to"
+              >
                 To: {email.to ?? "unknown recipient"}
               </p>
             </div>
@@ -285,9 +287,7 @@ export function ClientEmailCard({
               <Badge
                 data-testid="client-email-outbox-status"
                 variant={
-                  email.outbox?.status === "SENT"
-                    ? "secondary"
-                    : "outline"
+                  email.outbox?.status === "SENT" ? "secondary" : "outline"
                 }
               >
                 {email.outbox === null

@@ -39,9 +39,7 @@ export default async function ClaimTimelinePage({
   const query = await searchParams;
   const parsed = Number.parseInt(query.before ?? "", 10);
   const beforeSeq = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  const timeline = await runQuery(
-    getClaimTimeline({ claimId: id, beforeSeq }),
-  );
+  const timeline = await runQuery(getClaimTimeline({ claimId: id, beforeSeq }));
 
   if (!timeline) {
     notFound();

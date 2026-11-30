@@ -67,9 +67,7 @@ function ChecklistRow({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium">{item.label}</span>
-          {item.required ? null : (
-            <Badge variant="outline">Optional</Badge>
-          )}
+          {item.required ? null : <Badge variant="outline">Optional</Badge>}
         </div>
         <Badge
           data-testid="checklist-item-status"
@@ -142,24 +140,18 @@ export function ChecklistCard({
       </CardHeader>
       <CardContent>
         {!hasItems ? (
-          <p className="text-sm text-muted-foreground">
-            {emptyMessage(state)}
-          </p>
+          <p className="text-sm text-muted-foreground">{emptyMessage(state)}</p>
         ) : (
           <>
             <ul className="divide-y">
               {checklist.items.map((item) => (
-                <ChecklistRow
-                  key={item.key}
-                  claimId={claimId}
-                  item={item}
-                />
+                <ChecklistRow key={item.key} claimId={claimId} item={item} />
               ))}
             </ul>
             {checklist.status === "DOCS_PENDING" ? (
               <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
-                Required documents are missing. The client email step asks
-                for them.
+                Required documents are missing. The client email step asks for
+                them.
               </p>
             ) : checklist.status === "READY" ? (
               <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">

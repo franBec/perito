@@ -41,7 +41,9 @@ export default function DashboardPage() {
     <div className="space-y-6 px-4 lg:px-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-muted-foreground">Becvort Mediação de Seguros</p>
+          <p className="text-sm text-muted-foreground">
+            Becvort Mediação de Seguros
+          </p>
           <h2 className="font-heading text-2xl font-medium tracking-tight">
             Overview
           </h2>
@@ -64,8 +66,12 @@ export default function DashboardPage() {
               </div>
             </CardHeader>
             <CardContent>
-              <p className="text-3xl font-medium tracking-tight">{metric.value}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{metric.hint}</p>
+              <p className="text-3xl font-medium tracking-tight">
+                {metric.value}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {metric.hint}
+              </p>
             </CardContent>
           </Card>
         ))}

@@ -75,9 +75,8 @@ export function createOpenRouterLlm(config: OpenRouterLlmConfig): LlmShape {
             TypeValidationError,
             generateText,
           } = await import("ai");
-          const { createOpenRouter } = await import(
-            "@openrouter/ai-sdk-provider"
-          );
+          const { createOpenRouter } =
+            await import("@openrouter/ai-sdk-provider");
 
           const provider = createOpenRouter({
             apiKey,

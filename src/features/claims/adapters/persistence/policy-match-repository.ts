@@ -3,19 +3,9 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
-import {
-  claims,
-  clients,
-  extractions,
-  jobs,
-  policies,
-} from "@/db/schema";
+import { claims, clients, extractions, jobs, policies } from "@/db/schema";
 import { Db } from "@/effect/services/db";
-import {
-  ConflictError,
-  DatabaseError,
-  NotFoundError,
-} from "@/lib/errors";
+import { ConflictError, DatabaseError, NotFoundError } from "@/lib/errors";
 
 import {
   PolicyMatchRepository,
@@ -118,7 +108,9 @@ export const PolicyMatchRepositoryLive = Layer.effect(
                   };
                 }
 
-                if (!canTransitionClaimState(claimRow.state, input.targetState)) {
+                if (
+                  !canTransitionClaimState(claimRow.state, input.targetState)
+                ) {
                   return {
                     kind: "conflict" as const,
                     current: claimRow.state,

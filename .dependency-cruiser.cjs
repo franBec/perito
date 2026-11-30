@@ -26,10 +26,7 @@ module.exports = {
       severity: "error",
       from: {
         path: "^src/(app|components|features|lib|worker)/",
-        pathNot: [
-          "^src/lib/auth\\.ts$",
-          "^src/features/[^/]+/adapters/",
-        ],
+        pathNot: ["^src/lib/auth\\.ts$", "^src/features/[^/]+/adapters/"],
       },
       to: { path: "^(src/db|node_modules/drizzle-orm)" },
     },
@@ -85,10 +82,7 @@ module.exports = {
       from: { path: "^src/features/([^/]+)/" },
       to: {
         path: "^src/features/([^/]+)/",
-        pathNot: [
-          "^src/features/$1/",
-          "^src/features/[^/]+/index\\.ts$",
-        ],
+        pathNot: ["^src/features/$1/", "^src/features/[^/]+/index\\.ts$"],
       },
     },
   ],

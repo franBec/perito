@@ -45,11 +45,7 @@ export const extractClaimFacts = Effect.fn("extractClaimFacts")(
   function* (input: {
     claimId: string;
     now: () => Date;
-  }): Effect.fn.Return<
-    ClaimFactsResult,
-    AppError,
-    ClaimFactsRepository | Llm
-  > {
+  }): Effect.fn.Return<ClaimFactsResult, AppError, ClaimFactsRepository | Llm> {
     const repository = yield* ClaimFactsRepository;
     const llm = yield* Llm;
 

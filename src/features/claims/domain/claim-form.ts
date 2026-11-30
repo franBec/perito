@@ -263,7 +263,9 @@ function normalizeValue(value: string, maxLength: number): string | null {
 
 export function formatFranquiaCents(cents: number): string {
   const euros = Math.trunc(cents / 100);
-  const remainder = Math.abs(cents % 100).toString().padStart(2, "0");
+  const remainder = Math.abs(cents % 100)
+    .toString()
+    .padStart(2, "0");
 
   return `${euros},${remainder} EUR`;
 }
@@ -293,7 +295,9 @@ export function claimFormDocumentsAttached(
     const label = DOCUMENT_ATTACHMENT_LABELS[kind] ?? kind;
 
     parts.push(
-      kind === "PHOTO" ? `${count} ${count === 1 ? label : `${label}s`}` : label,
+      kind === "PHOTO"
+        ? `${count} ${count === 1 ? label : `${label}s`}`
+        : label,
     );
   }
 
@@ -390,7 +394,9 @@ export function buildClaimFormFields(input: {
     const fact =
       config.factField === null ? undefined : factByField.get(config.factField);
     const factValue =
-      fact === undefined ? null : normalizeValue(fact.value ?? "", config.maxLength);
+      fact === undefined
+        ? null
+        : normalizeValue(fact.value ?? "", config.maxLength);
 
     if (
       fact !== undefined &&
