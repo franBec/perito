@@ -1,6 +1,6 @@
 # Perito implementation roadmap
 
-Last updated: 2026-11-29
+Last updated: 2026-11-30
 Repo: `/home/pollito/Documents/code/franBec/perito`
 Scaffold commit: `1032021` — `chore: scaffold perito claims desk`
 Hackathon: FRANK Winter 2026, Software Engineer challenge
@@ -53,15 +53,17 @@ Done:
 - Deterministic policy match: policy number, then NIF, then name + plate; unmatched claims go to `NEEDS_HUMAN` with `UNMATCHED_POLICY`.
 - Coverage clause map: `policy_clauses`, `policy-clauses/v1`, fixture and OpenRouter adapters, quote and clause-number validation, per-run trace.
 - Policy card with insurer, number, plate, franquia, period, match method and cited clauses; `@flow:policy-match`.
+- Config-driven Atlântica document checklist: deterministic document check, `checklist_items`, present/missing/invalid/needs-review statuses, evidence links and `DOCS_PENDING`.
+- BDD flow `@flow:document-checklist`; worker smoke covers the missing-document and all-present paths.
 
 Not done:
 
-- Checklist, email draft, approvals, coverage, form fill, submission.
+- Email draft, approvals, coverage, form fill, submission.
 - Trace viewer, evals, handover queue.
 - Live Coolify deployment verification and submission video.
 - Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 7 — Document checklist and missing-doc detection**.
+Next: **Slice 8 — Client email, approval, mock outbox, reply resume**.
 
 ## Locked decisions
 
@@ -136,11 +138,10 @@ Rules:
 
 Auth tables already exist: `user`, `session`, `account`, `verification`.
 
-Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `agent_runs`, `agent_steps`, `llm_calls`.
+Domain tables already exist: `clients`, `policies`, `claims`, `documents`, `document_pages`, `case_events`, `jobs`, `extractions`, `policy_clauses`, `checklist_items`, `agent_runs`, `agent_steps`, `llm_calls`.
 
 Domain tables to add:
 
-- `checklist_items` — claim_id, key, label, required, status, evidence
 - `tool_calls` — run_id, tool, input, output, error, latency
 - `approvals` — claim_id, type, payload, status, decided_by, decided_at
 - `outbox` — claim_id, to, subject, body, status, sent_at
@@ -161,7 +162,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 4 — PDF text extraction and document pages
 - [x] Slice 5 — LLM service and citation-backed extraction
 - [x] Slice 6 — Policy match
-- [ ] Slice 7 — Document checklist and missing-doc detection
+- [x] Slice 7 — Document checklist and missing-doc detection
 - [ ] Slice 8 — Client email draft, approval, mock outbox, reply resume
 - [ ] Slice 9 — Coverage opinion and escalation rules
 - [ ] Slice 10 — Claim form template and fill with provenance
@@ -381,29 +382,19 @@ Acceptance met: `pnpm verify`, `pnpm test:worker` (10/10) and `pnpm test:bdd` (1
 
 ### Slice 7 — Document checklist and missing-doc detection
 
+Status: done. Migration `drizzle/0007_slim_tigra.sql`.
+
 Goal: determine what is missing for an Atlântica auto claim.
 
 Build:
 
-- Config-driven checklist in `src/domain/checklists/atlantica-auto.ts`:
-  - claim form
-  - declaração amigável
-  - photos
-  - orçamento
-  - carta de condução
-  - DUA
-  - policy
-- `check_documents` tool compares claim documents to required list.
-- Store `checklist_items` with status: present, missing, invalid, needs_review.
-- Build a checklist panel with pass/fail and evidence.
-- If required docs missing, move claim to `DOCS_PENDING`.
+- Config-driven checklist in `src/features/claims/domain/checklists/atlantica-auto.ts`. The original `src/domain/checklists` path was outside the layer map.
+- Deterministic `checkDocuments` step. `check_documents` is not an LLM tool; there is no tool loop.
+- `checklist_items` with statuses `PRESENT`, `MISSING`, `INVALID`, `NEEDS_REVIEW`.
+- Checklist card with pass/fail and evidence links.
+- Required documents missing -> `DOCS_PENDING`.
 
-Acceptance:
-
-- Demo packet flags missing `declaração amigável`.
-- All present items show the matching document.
-- Extra documents do not break the checklist.
-- Unit tests cover present/missing/invalid combinations.
+Acceptance met: `pnpm verify`, `pnpm test:worker` (11/11) and `pnpm test:bdd` (14/14) pass. `@flow:document-checklist` covers the demo packet (missing declaração amigável, present policy/photos/invoice) and a manual packet with an extra document (weak filename matches show `NEEDS_REVIEW`, extras ignored). The worker smoke covers `DOCS_PENDING` and `READY`. The config keeps the claim form, driving licence and vehicle registration optional in v1, and an invoice satisfies the budget item. `MAX_PACKET_FILES` stays 4. No LLM call, no `agent_runs` row.
 
 ### Slice 8 — Client email, approval, mock outbox, reply resume
 
