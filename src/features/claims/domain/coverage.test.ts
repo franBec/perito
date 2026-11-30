@@ -297,4 +297,16 @@ describe("coverage status", () => {
       }),
     ).toBe("NONE");
   });
+
+  it("shows an advisor override even when the run failed", () => {
+    expect(
+      deriveCoverageStatus({
+        state: "COVERAGE_CHECKED",
+        assessmentVerdict: null,
+        runStatus: "FAILED",
+        hasOpenEscalation: false,
+        overridden: true,
+      }),
+    ).toBe("OVERRIDDEN");
+  });
 });

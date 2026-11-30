@@ -31,6 +31,7 @@ export type LoadedForSubmissionRequest = {
     id: string;
     status: ApprovalStatus;
   } | null;
+  approvalCount: number;
 };
 
 export type CreateSubmissionApprovalInput = {

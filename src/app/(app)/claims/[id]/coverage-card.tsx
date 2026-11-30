@@ -32,6 +32,10 @@ function statusLabel(coverage: ClaimCoverageView): string {
     return "Failed";
   }
 
+  if (coverage.status === "OVERRIDDEN") {
+    return "Advisor decision";
+  }
+
   return coverageVerdictLabel(coverage.status);
 }
 
@@ -153,6 +157,13 @@ export function CoverageCard({
           <p className="text-muted-foreground">
             The coverage pre-check stopped before an answer. The advisor
             decides.
+          </p>
+        ) : null}
+
+        {coverage.status === "OVERRIDDEN" ? (
+          <p data-testid="coverage-override" className="text-muted-foreground">
+            Perito did not confirm coverage. An advisor recorded a decision and
+            continued. This is not a coverage opinion from Perito.
           </p>
         ) : null}
 

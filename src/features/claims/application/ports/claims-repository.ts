@@ -3,7 +3,12 @@ import { Context, type Effect } from "effect";
 import type { SensitiveValues } from "@/features/llm";
 import type { AppError } from "@/lib/errors";
 
-import type { ClaimDetail, ClaimSummary, DocumentTextView } from "../dto";
+import type {
+  ClaimDetail,
+  ClaimSummary,
+  DeskOverview,
+  DocumentTextView,
+} from "../dto";
 import type { ClaimState, ClaimType } from "../../domain/claim";
 import type { CaseEventChainRow } from "../../domain/audit-chain";
 import type { AgentRunKind, AgentStepStatus } from "../../domain/agent-trace";
@@ -155,6 +160,7 @@ export interface ClaimsRepositoryShape {
     claimId: string,
   ): Effect.Effect<ClaimAuditRecord | null, AppError>;
   listSummaries(): Effect.Effect<ClaimSummary[], AppError>;
+  loadDeskOverview(): Effect.Effect<DeskOverview, AppError>;
   createWithDocuments(input: {
     claim: {
       id: string;

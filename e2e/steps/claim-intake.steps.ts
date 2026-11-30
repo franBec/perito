@@ -46,7 +46,11 @@ When("I load the demo packet", async ({ page }) => {
 });
 
 Then("I land on a claim detail page", async ({ page }) => {
-  await expect(page).toHaveURL(/\/claims\/[0-9a-f-]{36}$/);
+  // The first navigation in a dev run may wait for Next to compile the route
+  // and the server action. A real failure still fails, just later.
+  await expect(page).toHaveURL(/\/claims\/[0-9a-f-]{36}$/, {
+    timeout: 20_000,
+  });
 });
 
 Then("I remain on the new claim page", async ({ page }) => {

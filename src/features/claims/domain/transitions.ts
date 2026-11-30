@@ -11,6 +11,16 @@ const MAIN_PATH: Partial<Record<ClaimState, readonly ClaimState[]>> = {
   FORM_FILLED: ["AWAITING_APPROVAL"],
   AWAITING_APPROVAL: ["SUBMITTED"],
   SUBMITTED: ["CLOSED"],
+  // The resume edges. Each one is reachable only through resolveEscalation,
+  // which also checks the escalation reason against the handover playbook.
+  NEEDS_HUMAN: [
+    "RECEIVED",
+    "MATCHED",
+    "DOCS_PENDING",
+    "READY",
+    "COVERAGE_CHECKED",
+    "FORM_FILLED",
+  ],
 };
 
 const TERMINAL_STATES: readonly ClaimState[] = ["CLOSED", "DEAD"];
@@ -25,8 +35,9 @@ function edgesFor(state: ClaimState): readonly ClaimState[] {
   }
 
   const sides = NON_TERMINAL_SIDE_EDGES.filter((side) => side !== state);
+  const edges = [...main, ...sides];
 
-  return [...main, ...sides];
+  return [...new Set(edges)];
 }
 
 export const CLAIM_STATE_TRANSITIONS: Record<

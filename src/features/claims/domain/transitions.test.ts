@@ -40,8 +40,24 @@ describe("claim state transitions", () => {
     );
   });
 
-  it("rejects NEEDS_HUMAN -> main state", () => {
+  it("rejects NEEDS_HUMAN -> TRIAGED", () => {
     expect(canTransitionClaimState("NEEDS_HUMAN", "TRIAGED")).toBe(false);
+  });
+
+  it("allows only the handover resume edges out of NEEDS_HUMAN", () => {
+    expect(CLAIM_STATE_TRANSITIONS.NEEDS_HUMAN).toEqual([
+      "RECEIVED",
+      "MATCHED",
+      "DOCS_PENDING",
+      "READY",
+      "COVERAGE_CHECKED",
+      "FORM_FILLED",
+      "DEAD",
+    ]);
+  });
+
+  it("allows NEEDS_HUMAN -> DEAD for a closed handover", () => {
+    expect(canTransitionClaimState("NEEDS_HUMAN", "DEAD")).toBe(true);
   });
 
   it("rejects CLOSED -> NEEDS_HUMAN", () => {

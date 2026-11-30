@@ -168,7 +168,7 @@ export function PolicyCard({
   clauses: ClaimPolicyClausesView;
 }) {
   return (
-    <Card data-testid="policy-card">
+    <Card id="policy" data-testid="policy-card" className="scroll-mt-24">
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <CardTitle>Policy</CardTitle>
         {policy !== null ? (

@@ -1,4 +1,8 @@
 export type {
+  ApprovalQueueEmailView,
+  ApprovalQueueItemView,
+  ApprovalQueueSubmissionView,
+  ApprovalQueueView,
   ClaimAuditEventView,
   ClaimAuditSummary,
   ClaimAuditView,
@@ -35,14 +39,21 @@ export type {
   ClaimTimelineEventView,
   ClaimTimelineView,
   ClaimTraceExport,
+  DeskOverview,
   DocumentPageMeta,
   DocumentPageView,
   DocumentTextView,
+  HandoverCaseView,
+  HandoverEvidenceKind,
+  HandoverEvidenceView,
+  HandoverQueueView,
+  HandoverResolvedCaseView,
   PolicyClauseView,
 } from "./application/dto";
 export { approveClientEmail } from "./application/use-cases/approve-client-email";
 export { approveSubmission } from "./application/use-cases/approve-submission";
 export { assessCoverage } from "./application/use-cases/assess-coverage";
+export { assignEscalation } from "./application/use-cases/assign-escalation";
 export { checkDocuments } from "./application/use-cases/check-documents";
 export { createClaimFromPacket } from "./application/use-cases/create-claim-from-packet";
 export { createDemoClaim } from "./application/use-cases/create-demo-claim";
@@ -57,13 +68,17 @@ export { getClaimFormFile } from "./application/use-cases/get-claim-form-file";
 export { getClaimRunDetail } from "./application/use-cases/get-claim-run-detail";
 export { getClaimRunTraceExport } from "./application/use-cases/get-claim-run-trace-export";
 export { getClaimTimeline } from "./application/use-cases/get-claim-timeline";
+export { getDeskOverview } from "./application/use-cases/get-desk-overview";
 export { getDocumentText } from "./application/use-cases/get-document-text";
 export { listClaims } from "./application/use-cases/list-claims";
+export { listHandover } from "./application/use-cases/list-handover";
+export { listPendingApprovals } from "./application/use-cases/list-pending-approvals";
 export { matchPolicy } from "./application/use-cases/match-policy";
 export { regenerateClaimForm } from "./application/use-cases/regenerate-claim-form";
 export { rejectClientEmail } from "./application/use-cases/reject-client-email";
 export { rejectSubmission } from "./application/use-cases/reject-submission";
 export { requestSubmissionApproval } from "./application/use-cases/request-submission-approval";
+export { resolveEscalation } from "./application/use-cases/resolve-escalation";
 export { saveClaimFormInputs } from "./application/use-cases/save-claim-form-inputs";
 export { simulateClientReply } from "./application/use-cases/simulate-client-reply";
 export { submitClaim } from "./application/use-cases/submit-claim";
@@ -150,6 +165,33 @@ export {
   type EscalationReason,
   type EscalationStatus,
 } from "./domain/coverage";
+export {
+  APPROVAL_QUEUE_SLA_HOURS,
+  APPROVAL_TYPE_LABELS,
+  approvalQueueSlaHours,
+  approvalQueueStale,
+  approvalTypeLabel,
+} from "./domain/approval-queue";
+export {
+  ESCALATION_RESOLUTION_ACTIONS,
+  ESCALATION_RESOLUTION_ACTION_LABELS,
+  HANDOVER_ACTIONS,
+  HANDOVER_RECOMMENDED_ACTIONS,
+  HANDOVER_SLA_HOURS,
+  ageLabel,
+  canResolveEscalation,
+  escalationResolutionActionLabel,
+  handoverActions,
+  handoverRecommendedAction,
+  handoverSlaHours,
+  minutesSince,
+  resumePlan,
+  slaStateFor,
+  type EscalationResolutionAction,
+  type HandoverFollowUpPlan,
+  type HandoverResumePlan,
+  type SlaState,
+} from "./domain/handover";
 export {
   COVERAGE_TOPICS,
   coverageTopicLabel,

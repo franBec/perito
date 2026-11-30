@@ -9,6 +9,7 @@ import {
   LayoutDashboardIcon,
   PlusIcon,
   Settings2Icon,
+  ShieldAlertIcon,
   ShieldCheckIcon,
 } from "lucide-react";
 
@@ -30,6 +31,7 @@ const navigation = [
   { title: "Overview", href: "/dashboard", icon: LayoutDashboardIcon },
   { title: "Claims", href: "/claims", icon: FileTextIcon },
   { title: "Approvals", href: "/approvals", icon: CheckCircle2Icon },
+  { title: "Handover", href: "/handover", icon: ShieldAlertIcon },
   { title: "Evals", href: "/evals", icon: FlaskConicalIcon },
 ];
 

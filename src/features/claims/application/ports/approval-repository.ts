@@ -2,6 +2,7 @@ import { Context, type Effect } from "effect";
 
 import type { AppError } from "@/lib/errors";
 
+import type { ApprovalQueueItemView } from "../dto";
 import type { ApprovalStatus, ApprovalType } from "../../domain/approval";
 import type { ClaimState } from "../../domain/claim";
 import type { ChecklistItemStatus } from "../../domain/checklist";
@@ -28,7 +29,7 @@ export type LoadedForDraft = {
   policyNumber: string | null;
   plate: string | null;
   items: LoadedDraftItem[];
-  hasApproval: boolean;
+  approvalCount: number;
 };
 
 export type CreateEmailDraftInput = {
@@ -135,6 +136,7 @@ export interface ApprovalRepositoryShape {
   rejectEmail(
     input: RejectEmailInput,
   ): Effect.Effect<EmailDecisionResult, AppError>;
+  listPending(): Effect.Effect<ApprovalQueueItemView[], AppError>;
 }
 
 export class ApprovalRepository extends Context.Service<

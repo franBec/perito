@@ -69,14 +69,19 @@ Done:
 - BDD flow `@flow:timeline`; worker smoke covers the chain, payload tampering and tail deletion.
 - Synthetic eval suite: 18 cases through the real pipeline, `eval_runs`/`eval_cases`/`eval_results`, field accuracy, checklist F1, escalation precision/recall, pass rate, latency and cost, with the latest run on `/evals`.
 - BDD flow `@flow:evals`; `pnpm eval:mock` runs in CI and worker smoke covers eval claim isolation.
+- Handover queue: every stop writes an `escalations` row (facts, unmatched policy, email rejection, submission rejection/failure, coverage). `/handover` shows the reason, detail, recommended action, age/SLA, evidence links, assign and resolve. `/approvals` is a real cross-claim queue for client emails and submission approvals.
+- Audited resolve and resume: `RERUN_FACTS`, `ASSIGN_POLICY`, `RERUN_COVERAGE`, `OVERRIDE_COVERAGE`, `REDRAFT_EMAIL`, `REVISE_SUBMISSION`, `CLOSE`, each in one transaction with fresh `:resume:{escalationId}` keys. `NEEDS_HUMAN` gained six explicit resume edges. `policy_match_method = ADVISOR` for a manual policy.
+- Seeded adversarial cases: injury, exclusion, unmatched policy and prompt injection from `scripts/demo-handover.sql`, shared by `seed.ts` and `seed.mjs`; the worker produces the escalation and the trace.
+- Coverage override: an advisor decision is recorded in the escalation and a `COVERAGE_OVERRIDDEN` event, and the coverage card shows `OVERRIDDEN` instead of a verdict. Injury and unsupported claim types can only be closed.
+- BDD flows `@flow:approvals` and `@flow:handover`; worker smoke covers the queues, assignment, the policy resume, the coverage override, the email redraft and the resubmission.
 
 Not done:
 
-- The handover queue.
+- Demo reset and demo controls (Slice 15).
 - Live Coolify deployment verification and submission video.
 - Production worker service; PDFs and facts stay pending in production until Slice 16.
 
-Next: **Slice 14 — Handover queue and adversarial cases**.
+Next: **Slice 15 — Demo reset and demo controls**.
 
 ## Locked decisions
 
@@ -177,7 +182,7 @@ Keep auth tables separate. Link domain rows to `user.id` only when needed.
 - [x] Slice 11 — Submission, idempotency, forced retry, receipt
 - [x] Slice 12 — Case timeline, trace viewer, audit chain
 - [x] Slice 13 — Evals dataset, runner, metrics, dashboard
-- [ ] Slice 14 — Handover queue and adversarial cases
+- [x] Slice 14 — Handover queue and adversarial cases
 - [ ] Slice 15 — Demo reset and demo controls
 - [ ] Slice 16 — Deploy, video, submission
 
@@ -562,6 +567,8 @@ Acceptance met: `pnpm verify`, `pnpm test:worker` (28/28), `pnpm eval:mock` (18/
 
 ### Slice 14 — Handover queue and adversarial cases
 
+Status: done. Migration `drizzle/0014_majestic_winter_soldier.sql`.
+
 Goal: show “hands over to a person when it should”.
 
 Build:
@@ -579,6 +586,8 @@ Acceptance:
 - Advisor can resolve and resume a case.
 - Prompt-injection case is flagged, not obeyed.
 - Handover does not auto-send anything.
+
+Acceptance met: `pnpm verify`, `pnpm test:worker` (31/31), `pnpm eval:mock` (18/18) and `pnpm test:bdd` (25/25) pass. `/handover` lists the seeded injury, exclusion, unmatched-policy and prompt-injection cases with reason, detail, recommended action, age/SLA and evidence links; the injection case is flagged and the coverage pre-check never ran. `/approvals` lists pending client emails and submission approvals across claims. `resolveEscalation` locks the escalation and the claim, applies the playbook, writes `ESCALATION_RESOLVED`/`CLAIM_STATE_CHANGED`/`COVERAGE_OVERRIDDEN`, and enqueues the resumed step with a `:resume:{escalationId}` key in one transaction. Injury and unsupported types can only be closed; coverage verdicts, prompt injection and low confidence can be overridden with a note. Resubmission reuses the single `submissions` row. The seeded cases are inputs only, shared by both seeds; the worker produces the escalations. Production shows them after the Slice 16 worker drains the jobs.
 
 ### Slice 15 — Demo reset and demo controls
 

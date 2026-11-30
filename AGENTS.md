@@ -20,7 +20,7 @@ Implementation roadmap: `.opencode/plan/roadmap.md`. Read it before starting a n
 
 ## Current state
 
-Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission through the mock insurer gateway works: a `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on 503, terminal 400 to `NEEDS_HUMAN`, and a receipt card. The case timeline, per-run trace viewer, metadata-only trace JSON and per-claim hash-chained case events work. The eval suite runs 18 synthetic claims through the real pipeline, stores `eval_runs`/`eval_cases`/`eval_results`, and renders the latest run on `/evals`; `pnpm eval:mock` is the CI mode and `pnpm eval` is the manual live mode. The worker is local-only until Slice 16 adds the Compose service.
+Scaffold, engineering guardrails, claim domain schema and seeded demo claim. Auth, database, Effect runtime, UI shell, standard error boundary, BDD harness, CI gate, the claim detail read path, the durable worker/job queue, claim intake with local document storage, PDF text extraction into page rows, citation-backed claim fact extraction, deterministic policy match, the coverage clause map with page citations, the document checklist, the deterministic client email with human approval and a mock outbox work, and the citation-backed coverage pre-check with hard escalation rules and an escalation card work. The reply resume clears the missing document. The deterministic claim form fill with `pdf-lib` and field-level provenance works. Submission through the mock insurer gateway works: a `CLAIM_SUBMIT` approval gate, one `submissions` row per claim, worker retry on 503, terminal 400 to `NEEDS_HUMAN`, and a receipt card. The case timeline, per-run trace viewer, metadata-only trace JSON and per-claim hash-chained case events work. The eval suite runs 18 synthetic claims through the real pipeline, stores `eval_runs`/`eval_cases`/`eval_results`, and renders the latest run on `/evals`; `pnpm eval:mock` is the CI mode and `pnpm eval` is the manual live mode. The handover queue works: every stop writes an escalation row, `/handover` shows the reason, the evidence and a recommended action, and an advisor can assign, resolve and resume with audited transitions and fresh job keys. `/approvals` is a real cross-claim queue. Four seeded adversarial cases (injury, exclusion, unmatched policy, prompt injection) run through the real worker. The worker is local-only until Slice 16 adds the Compose service.
 
 Do not assume product features exist because they are described in the README. Check the code.
 
@@ -237,13 +237,13 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - Job: `draft-client-email`, payload `{ claimId }`, key `draft-client-email:{claimId}`, `maxAttempts` 3. `check-documents` enqueues it inside `saveChecklist` only when the target is `DOCS_PENDING` and `requiredMissingKeys` is non-empty. No enqueue-after-commit path.
 - The draft step writes `approvals` (`type = EMAIL_SEND`, `status = PENDING`, payload `{ to, subject, body, missingItemKeys }`) and a `CLIENT_EMAIL_DRAFTED` event in one transaction. It never writes `outbox` and never changes claim state.
 - `AWAITING_APPROVAL` is reserved for form submission and has no edge back to `DOCS_PENDING`. The approval row is the email gate; the claim stays `DOCS_PENDING` while the email waits.
-- `approvals` is claim-scoped, unique on `idempotency_key` (`approval:EMAIL_SEND:{claimId}`) and has a partial unique index on `(claim_id, type)` where `status = 'PENDING'`. One email approval per claim in this slice. After a reject, a second draft needs a supersede rule; Slice 14 owns the resume edge.
+- `approvals` is claim-scoped, unique on `idempotency_key` (`approval:EMAIL_SEND:{claimId}`) and has a partial unique index on `(claim_id, type)` where `status = 'PENDING'`. A redraft after a reject uses a numbered key: `approval:EMAIL_SEND:{claimId}:{n}` where n is the number of prior email approvals. The partial pending index keeps one pending row.
 - `outbox` is written by `ApprovalRepository.approveEmail` inside the decision transaction, not by the gateway. `approval_id` is unique, so a double approve cannot write two rows. The edited subject and body are written exactly as submitted and copied back into `approvals.payload`.
 - `EmailGateway` lives in `features/email`; `MockEmailGateway` is side-effect free and returns `mock-{idempotencyKey}`. `EMAIL_GATEWAY=resend` throws at composition. Real delivery needs a queued outbox dispatcher; do not add it silently.
 - Reject writes `REJECTED`, the reason, `decided_by`/`decided_at`, `DOCS_PENDING -> NEEDS_HUMAN` and both `CLAIM_STATE_CHANGED` and `CLIENT_EMAIL_REJECTED`. No outbox row. `decided_by` is the advisor email, matching `case_events.actor`.
 - The reply control calls `simulateClientReply`: it stores `declaracao-amigavel.pdf` as `kind = FRIENDLY_STATEMENT` through `ClientReplySource`, then in one transaction writes the document, `CLIENT_REPLY_RECEIVED`, an `extract-document-pages` job and a fresh `check-documents:{claimId}:reply:{documentId}` job. Repeated clicks are guarded by the claim row lock and the friendly-statement check.
 - The reply re-check does not wait for text extraction: the friendly statement does not require text, so it becomes `PRESENT` immediately. `declaracao-amigavel.pdf` is not in `FileDemoPacketSource.DEMO_FILES`; `MAX_PACKET_FILES` stays 4.
-- The email card lives between the checklist and the facts table. It is a route-local client island; the server page passes the `ClaimEmailView` DTO. `/approvals` stays a placeholder until Slice 14.
+- The email card lives between the checklist and the facts table. It is a route-local client island; the server page passes the `ClaimEmailView` DTO. `/approvals` lists pending approvals across claims; see the handover notes.
 - The seeded claim has no documents and never shows an email; BDD uses the demo-packet claim. Production claims stay at `RECEIVED` until Slice 16 adds the worker service.
 
 ## Coverage pre-check notes
@@ -255,7 +255,7 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - Pre-model rules, in order: unsupported claim type, explicit injury (`extractions.injury = "true"`), unmatched policy, prompt-injection signal, clause readiness. Post-model rules: exclusion match, not covered, needs review, confidence below 70.
 - Injury `null` and `"false"` do not escalate. An exclusion clause existing in the policy does not escalate; only the validated `matchedExclusions` or a `NOT_COVERED` verdict does.
 - Prompt injection is a deterministic scan over the coverage inputs. It is a signal, not a full detector. The detail names the location and never echoes the injected text.
-- Only `COVERED` at confidence 70 or higher moves `READY -> COVERAGE_CHECKED`. Every other outcome moves `READY -> NEEDS_HUMAN`. `NEEDS_HUMAN` has no resume edge until Slice 14.
+- Only `COVERED` at confidence 70 or higher moves `READY -> COVERAGE_CHECKED`. Every other outcome moves `READY -> NEEDS_HUMAN`. The handover resolve transaction owns the resume edges.
 - A model failure writes a failed run, `NEEDS_HUMAN`, escalation `COVERAGE_MODEL_FAILED` and `COVERAGE_FAILED`, then fails the job terminal. A business escalation writes an `ESCALATED` run, an `OPEN` escalation and `COVERAGE_ESCALATED`, then completes the job.
 - `coverage/v1` is the prompt version. Schema name is `coverage_assessment`. The model cites stored clause refs; it never returns page numbers or quotes. Validation maps refs back to stored clauses.
 - `coverage_assessments` is one current row per claim, replaced on re-run. `coverage_assessment_clauses` has one row per cited clause with role `CITED`, `EXCLUSION`, `FRANCHISE` or `DEADLINE`, and a composite FK to `policy_clauses(claim_id, clause_ref)`.
@@ -296,12 +296,31 @@ Full layer map and rules: `docs/architecture.md`. PR process: `docs/pr-workflow.
 - The request, the approve action and the worker read the form bytes and compare the pinned hash. A changed form is a terminal `FORM_CHANGED` failure. `claim-form-repository.formGuard` already refuses regeneration after `AWAITING_APPROVAL`.
 - The claim stays `AWAITING_APPROVAL` between attempts. The submission row is `PENDING`/`RETRYING`; `RETRYING` remains unreachable as a claim state. The card shows "Submitting".
 - Terminal failure (non-retryable 400 or exhausted 503) writes `submissions(FAILED)`, `SUBMISSION_FAILED`, moves `AWAITING_APPROVAL -> NEEDS_HUMAN`, and dead-letters the job. `DEAD` stays the claim-dead sink.
-- Rejection writes `REJECTED`, the reason, the actor, `AWAITING_APPROVAL -> NEEDS_HUMAN`, `CLAIM_SUBMIT_REJECTED` and `CLAIM_STATE_CHANGED`. No submission row, no job. The resume edge belongs to Slice 14.
+- Rejection writes `REJECTED`, the reason, the actor, `AWAITING_APPROVAL -> NEEDS_HUMAN`, `CLAIM_SUBMIT_REJECTED`, `CLAIM_STATE_CHANGED` and an OPEN `SUBMISSION_REJECTED` escalation. No submission row, no job. The resume edge is the handover resolve transaction.
 - Duplicate delivery: the step reads `SUBMITTED`/`FAILED`/not-awaiting and completes with a skip result. It does not call the gateway. The unique keys and the mock's same-key-same-receipt are the backstops.
 - `submissions.attempts` counts gateway attempts. `jobs.attempts` counts deliveries. `claims.attempts` stays unused. Do not repurpose it.
-- The receipt card sits after the form card and before the escalation card. States: `NONE`, `READY`, `AWAITING_APPROVAL`, `SUBMITTING`, `SUBMITTED`, `REJECTED`, `FAILED`. `/approvals` stays a placeholder until Slice 14.
+- The receipt card sits after the form card and before the escalation card. States: `NONE`, `READY`, `AWAITING_APPROVAL`, `SUBMITTING`, `SUBMITTED`, `REJECTED`, `FAILED`. `/approvals` is the cross-claim queue; see the handover notes.
 - BDD `@flow:submission` covers the clean packet through the form-fill advisor inputs, the request, the approve with the forced outage, 2 attempts, one receipt, and the reject path. Worker smoke covers the approval gate, the 503 retry, the duplicate job, the 400, the missing form and the reject.
 - `e2e/global-setup.ts` sets `WORKER_BACKOFF_BASE_MS=100` and `WORKER_BACKOFF_MAX_MS=500` so the forced outage retries in under a second. Production defaults are unchanged.
+
+## Handover queue and resume notes
+
+- `escalations` is the single handover record. Writers: `saveExtraction` (facts), `saveMatch` (unmatched policy), `rejectEmail`, `rejectSubmission`, `recordFailure` (terminal, only when the state changed) and `saveCoverageOutcome`. Each writes in the same claim-locked transaction as the state and the events, with `onConflictDoNothing` because of `escalations_open_claim_uq`.
+- Reasons: the Slice 9 coverage reasons plus `CLAIM_FACTS_LOW_CONFIDENCE`, `CLAIM_FACTS_FAILED`, `CLIENT_EMAIL_REJECTED`, `SUBMISSION_REJECTED`, `SUBMISSION_FAILED`.
+- `escalations` stores `resolution`, `resolved_by`, `resolved_at`, `resolution_note`. `resolution` is one of `RERUN_FACTS`, `ASSIGN_POLICY`, `RERUN_COVERAGE`, `OVERRIDE_COVERAGE`, `REDRAFT_EMAIL`, `REVISE_SUBMISSION`, `CLOSE`.
+- `domain/handover.ts` owns the playbook: `HANDOVER_ACTIONS`, `HANDOVER_SLA_HOURS`, `HANDOVER_RECOMMENDED_ACTIONS`, `resumePlan`, `minutesSince`, `slaStateFor`, `ageLabel`. The recommended action and SLA are derived, never stored.
+- `resumePlan` is the only reason/action/target pairing. `handover-repository.resolve` re-checks it inside the transaction, checks `canTransitionClaimState`, locks the escalation and the claim, and writes the escalation update, the state, `ESCALATION_RESOLVED`, `CLAIM_STATE_CHANGED`, `COVERAGE_OVERRIDDEN` when applicable and the follow-up job(s) in one transaction. Duplicate resolve returns `ALREADY_RESOLVED`; a claim that left `NEEDS_HUMAN` returns `CLAIM_NOT_NEEDS_HUMAN`.
+- Injury and `UNSUPPORTED_CLAIM_TYPE` are `CLOSE` only. Coverage verdicts, `PROMPT_INJECTION` and `LOW_CONFIDENCE` may be overridden with a required note. The override writes no assessment; the coverage card derives `OVERRIDDEN` from the resolved escalation.
+- `REVISE_SUBMISSION` moves to `FORM_FILLED` with no job. A refill would rewrite the pinned PDF after the new approval and fail the hash check. The advisor regenerates or edits from the form card, then requests approval again.
+- `ASSIGN_POLICY` writes `policy_id`, `client_id` and `policy_match_method = "ADVISOR"` and enqueues clauses plus checklist; it does not re-run `match-policy`.
+- Resume job keys keep the first key and append `:resume:{escalationId}`. Email and submission approvals keep the first key and append the number of prior approvals of that type. Do not use random suffixes.
+- Resumed steps take `resume` in the job payload and bypass only the stale guard. `extractClaimFacts`, `assessCoverage` (and `saveCoverageOutcome`), `draftClientEmail` and `requestSubmissionApproval` accept it. `fillClaimForm` needs no flag.
+- Resubmission reuses the single `submissions` row: new approval, new hash, new `insurer-submit:{claimId}:{approvalId}` key, status `PENDING`, `reference`/`submitted_at`/`last_error` cleared, attempts cumulative. The row id never changes.
+- `/handover` is a server page with one client island per row (`handover/actions.ts` -> `assignEscalation` / `resolveEscalation`). `/approvals` is a server page with a decision island (`approvals/actions.ts`). Both revalidate their own route and the claim page. Both hide `claims.is_eval`.
+- The claim page escalation card shows the reason, the recommended action, age/SLA, evidence links (facts, policy, timeline, trace) and the resolve link. A resolved escalation shows the resolution, the resolver and the note. The coverage card shows `OVERRIDDEN` when the last escalation was resolved with `OVERRIDE_COVERAGE`.
+- The seeded cases come from `scripts/demo-handover.sql`, run by `seed.ts` and `seed.mjs`: four claims with their own client and policy where needed, documents, `document_pages`, cited `extractions`, `policy_clauses` and one job. Fixed ids, `on conflict do nothing`, never an update. `seed.ts` writes the hashed `CLAIM_RECEIVED` event through `appendCaseEvents`; `seed.mjs` uses its own `caseEventHash` helper.
+- The seeded claims escalate through the real worker. In production they stay at `READY`/`TRIAGED` until Slice 16 adds the worker.
+- `scripts/worker-smoke.ts` drains the seeded jobs first and scopes `cleanup()` to its own claims. It must not delete the seeded claims or their jobs: the BDD suite runs after it on the same database.
 
 ## Timeline, trace and audit notes
 
@@ -492,12 +511,12 @@ Full process: `docs/pr-workflow.md`.
 - `MAX_PACKET_FILES` stays 4. The demo’s only missing required item is the friendly statement; do not add a fifth demo file to make the checklist pass.
 - A filename-only `OTHER` match is `NEEDS_REVIEW`, not `PRESENT`. Set the kind explicitly when a flow must satisfy an item.
 - The policy-match BDD scenario and the worker-smoke demo assertion end at `DOCS_PENDING`, not `MATCHED`. Do not assert the transient `MATCHED` state.
-- `NEEDS_HUMAN -> DEAD` is still the only exit. A resolved unmatched policy cannot resume until Slice 14 adds the resume edges.
+- `NEEDS_HUMAN` has six resume edges plus `DEAD`. The handover playbook decides which reason and action may use each one; never add a blanket edge.
 - The client email approval row is the gate. Do not move the claim to `AWAITING_APPROVAL` for an email: that state cannot return to `DOCS_PENDING`.
 - The outbox row is written in the approval transaction. Never let the gateway write it, or a crash can leave an outbox row without an approval decision.
 - The `approvals` partial unique index requires unqualified `status = 'PENDING'` in the migration. Check the generated SQL; a table-qualified predicate fails in Postgres.
 - `EMAIL_GATEWAY=resend` is unimplemented and throws at composition. Keep CI and Playwright on `mock`.
-- The client email approval is one per claim. A reject stops at `NEEDS_HUMAN`; do not add a second draft without the Slice 14 supersede rule.
+- A reject stops at `NEEDS_HUMAN` and writes a `CLIENT_EMAIL_REJECTED` escalation. A redraft from the handover queue uses the numbered approval key; the partial pending index still allows one pending row.
 - `declaracao-amigavel.pdf` is generated by `pnpm demo:packet` but is not in `FileDemoPacketSource.DEMO_FILES`. `pnpm demo:packet` rewrites the existing PDFs, so restore unrelated asset diffs after regenerating.
 - The reply document does not need text extraction to satisfy the checklist. Do not add a wait or a readiness gate there.
 - Coverage has two triggers. Keep `assess-coverage:{claimId}` from the checklist and `assess-coverage:{claimId}:clauses` from the clause step. A single trigger can miss the claim when the parallel job finishes first.
@@ -509,7 +528,7 @@ Full process: `docs/pr-workflow.md`.
 - `coverage_assessment_clauses` stores one role per clause: exclusion, franchise, deadline, then cited. Do not insert duplicate role rows for the same clause.
 - The coverage card status is not just the model verdict. A failed run is `FAILED`, an open escalation is `ESCALATED`, then the verdict. A low-confidence `COVERED` assessment must not show a clean "Covered" badge.
 - `client-email.feature` now ends at `Coverage checked`, not `Ready`. The worker-smoke clean and reply cases also end at `COVERAGE_CHECKED`. Do not assert the transient `READY` after the reply.
-- Slice 9 injury and exclusion cases are worker-smoke direct `READY` claims. Do not add a fifth demo file or a demo-case selector; that is Slice 14/15 work.
+- Slice 9 injury and exclusion cases are worker-smoke direct `READY` claims. Do not add a fifth demo file or a demo-case selector; the seeded handover cases live in their own SQL.
 - The claim form fill writes no `agent_runs` row. `agent_runs.kind` still has `CLAIM_FACTS`, `POLICY_CLAUSES` and `COVERAGE`; do not add a fourth value for a deterministic step.
 - Never delete the generated `CLAIM_FORM` document row: `checklist_items` evidence uses `ON DELETE cascade`, so a delete would remove the checklist item. Regeneration updates the row in place.
 - `documents_claim_claim_form_uq` is a partial unique index; the predicate must stay unqualified `kind = 'CLAIM_FORM'`, or Postgres rejects the migration.
@@ -525,7 +544,7 @@ Full process: `docs/pr-workflow.md`.
 - `submissions.simulate_outage` is the durable demo flag. Do not read `process.env` or process memory in the worker for the outage; the attempt number comes from the row.
 - The mock 400 is triggered by a blank policy number. Do not add a `simulateRejection` flag for the worker-smoke 400 case; the direct-insert fixture is enough.
 - `RETRYING` stays unreachable as a claim state. The submission row carries it. Do not add `AWAITING_APPROVAL <-> RETRYING` edges without updating every guard and the transition tests.
-- A rejected submission approval moves to `NEEDS_HUMAN` with no resume edge. The form is frozen. Slice 14 owns the resume path.
+- A rejected or failed submission moves to `NEEDS_HUMAN` with a `SUBMISSION_REJECTED` or `SUBMISSION_FAILED` escalation. The handover `REVISE_SUBMISSION` action moves the claim back to `FORM_FILLED`; the form is editable again, and a resubmission reuses the single `submissions` row.
 - `claims.attempts` is unused. `submissions.attempts` and `jobs.attempts` are the counters.
 - `e2e/global-setup.ts` must set the fast worker backoff for the forced outage. Without it the submission BDD waits on the production 1s/2s backoff.
 - `ALTER TYPE "approval_type" ADD VALUE 'CLAIM_SUBMIT'` is in migration 0011. PG 17 allows it in a transaction because the new value is not used in the same transaction. If the migration runner changes, split the enum addition from the table.
@@ -563,3 +582,16 @@ Full process: `docs/pr-workflow.md`.
 - Fixture cost is zero by design. Keep the `/evals` mode badge; do not present a fixture cost as a live cost.
 - The eval BDD scenario depends on a completed run. CI and `pnpm verify:full` run `pnpm eval:mock` first; a local `pnpm test:bdd` without it fails with a setup message.
 - Only the latest eval run keeps claims and uploads. Do not link an old run's case to a claim after cleanup; `eval_cases.claim_id` is null by design.
+- `/handover` and `/approvals` filter `claims.is_eval`. Eval cases stop at `DOCS_PENDING` and leave pending email approvals and open escalations; without the filter they pollute the queues.
+- `NEEDS_HUMAN` resume edges are explicit. Never add a blanket `NEEDS_HUMAN -> *`; `resumePlan` plus the edge is the guard.
+- `resolveEscalation` must not call `transitionClaim` or open a second transaction. The escalation row, the claim row, the events and the job commit together.
+- `OVERRIDE_COVERAGE` writes no coverage assessment. `deriveCoverageStatus` reads the resolved escalation and returns `OVERRIDDEN`; do not show a coverage verdict for an overridden claim.
+- `REVISE_SUBMISSION` must not enqueue a refill job. A refill changes the PDF after the approval is pinned and the worker fails with `FORM_CHANGED`.
+- Resubmission updates the existing `submissions` row. Do not insert a second row: `submissions.claim_id` is unique and `submission_id` is part of the audit trail.
+- The `escalation_resolution` enum and the five new `escalation_reason` values are in migration 0014. PG 17 accepts `ADD VALUE` in the migration transaction because the values are not used in the same transaction.
+- `scripts/demo-handover.sql` must stay insert-only (`on conflict do nothing`). An `on conflict do update` would reset a seeded claim and undo an advisor decision on the next boot.
+- `seed.ts` cannot pass a multi-claim batch to `appendCaseEvents`: the helper takes one claim per call. Loop, one call per seeded claim.
+- The Dockerfile copies `scripts/demo-handover.sql`. A missing copy fails the production seed at boot.
+- `/handover` queues are read models. Do not add polling; Slice 15 adds `router.refresh()` while a card is pending.
+- The seeded exclusion case relies on the fixture coverage model returning `NOT_COVERED` with clause 6.1. Live mode is likely, not guaranteed; the three other seeded reasons are deterministic pre-model rules.
+- `worker-smoke` drains the seeded jobs before the cases. Without the pre-drain, a single `runWorkerOnce` can claim a seeded job and the failure assertions flake.

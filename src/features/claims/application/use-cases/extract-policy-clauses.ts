@@ -43,6 +43,7 @@ export const extractPolicyClauses = Effect.fn("extractPolicyClauses")(
   function* (input: {
     claimId: string;
     now: () => Date;
+    keySuffix?: string;
   }): Effect.fn.Return<
     ExtractPolicyClausesResult,
     AppError,
@@ -77,7 +78,7 @@ export const extractPolicyClauses = Effect.fn("extractPolicyClauses")(
         id: randomUUID(),
         step: "assess-coverage" as const,
         payload: { claimId: input.claimId },
-        idempotencyKey: `assess-coverage:${input.claimId}:clauses`,
+        idempotencyKey: `assess-coverage:${input.claimId}:clauses${input.keySuffix ?? ""}`,
       },
     ];
 

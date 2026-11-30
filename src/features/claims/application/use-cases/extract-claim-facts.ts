@@ -45,6 +45,8 @@ export const extractClaimFacts = Effect.fn("extractClaimFacts")(
   function* (input: {
     claimId: string;
     now: () => Date;
+    resume?: boolean;
+    keySuffix?: string;
   }): Effect.fn.Return<ClaimFactsResult, AppError, ClaimFactsRepository | Llm> {
     const repository = yield* ClaimFactsRepository;
     const llm = yield* Llm;
@@ -58,6 +60,7 @@ export const extractClaimFacts = Effect.fn("extractClaimFacts")(
     }
 
     if (
+      input.resume !== true &&
       loaded.existingRun !== null &&
       (loaded.existingRun.status === "COMPLETED" ||
         loaded.existingRun.status === "ESCALATED") &&
@@ -261,7 +264,7 @@ export const extractClaimFacts = Effect.fn("extractClaimFacts")(
               id: randomUUID(),
               step: "match-policy",
               payload: { claimId: input.claimId },
-              idempotencyKey: `match-policy:${input.claimId}`,
+              idempotencyKey: `match-policy:${input.claimId}${input.keySuffix ?? ""}`,
             },
           ],
     });

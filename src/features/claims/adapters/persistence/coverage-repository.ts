@@ -267,7 +267,7 @@ export const CoverageRepositoryLive = Layer.effect(
                   .where(eq(coverageAssessments.claimId, input.claimId))
                   .limit(1);
 
-                if (existingAssessment !== undefined) {
+                if (existingAssessment !== undefined && input.resume !== true) {
                   return {
                     kind: "skip" as const,
                     reason: "ALREADY_ASSESSED" as const,

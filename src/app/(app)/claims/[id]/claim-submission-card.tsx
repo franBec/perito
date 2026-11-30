@@ -163,7 +163,11 @@ export function ClaimSubmissionCard({
   }
 
   return (
-    <Card data-testid="claim-submission-card">
+    <Card
+      id="claim-submission"
+      data-testid="claim-submission-card"
+      className="scroll-mt-24"
+    >
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <CardTitle>Submission</CardTitle>
         <Badge
