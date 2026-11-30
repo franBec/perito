@@ -8,7 +8,7 @@ Feature: Policy match and coverage clauses
     When I open the new claim page
     And I load the demo packet
     Then I land on a claim detail page
-    And I eventually see the claim state "Matched"
+    And I eventually see the claim state "Documents pending"
     And I see "Atlântica Seguros"
     And I see "AP-2024-88421"
     And I see "Franquia"

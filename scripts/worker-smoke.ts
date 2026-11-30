@@ -34,8 +34,15 @@ process.env.DATABASE_URL = pickDatabaseUrl();
 process.env.LLM_MODE = "fixture";
 
 const { db, client } = await import("../src/db");
-const { agentRuns, caseEvents, claims, documents, jobs, policyClauses } =
-  await import("../src/db/schema");
+const {
+  agentRuns,
+  caseEvents,
+  checklistItems,
+  claims,
+  documents,
+  jobs,
+  policyClauses,
+} = await import("../src/db/schema");
 const { runEffect } = await import("../src/effect/runtime");
 const { enqueueJob } = await import("../src/features/jobs");
 const { createClaimFromPacket, transitionClaim } = await import(
@@ -471,8 +478,8 @@ async function demoPacketMatchesAndCitesClauses() {
 
   assert(claimRow !== undefined, "matched claim row is missing");
   assert(
-    claimRow.state === "MATCHED",
-    `expected MATCHED, got ${claimRow.state}`,
+    claimRow.state === "DOCS_PENDING",
+    `expected DOCS_PENDING, got ${claimRow.state}`,
   );
   assert(
     claimRow.policyId === "22222222-2222-4222-8222-222222222222",
@@ -482,6 +489,78 @@ async function demoPacketMatchesAndCitesClauses() {
     claimRow.policyMatchMethod === "POLICY_NUMBER",
     `unexpected match method: ${claimRow.policyMatchMethod}`,
   );
+
+  const checklist = await db
+    .select()
+    .from(checklistItems)
+    .where(eq(checklistItems.claimId, created.id));
+  const checklistByKey = new Map(
+    checklist.map((item) => [item.itemKey, item]),
+  );
+
+  assert(checklist.length === 7, `expected 7 checklist items, got ${checklist.length}`);
+
+  const friendlyStatement = checklistByKey.get("FRIENDLY_STATEMENT");
+
+  assert(friendlyStatement !== undefined, "friendly statement item is missing");
+  assert(
+    friendlyStatement.status === "MISSING",
+    `expected friendly statement MISSING, got ${friendlyStatement.status}`,
+  );
+  assert(friendlyStatement.required, "friendly statement is not required");
+
+  const claimDocuments = await db
+    .select()
+    .from(documents)
+    .where(eq(documents.claimId, created.id));
+  const documentsById = new Map(
+    claimDocuments.map((document) => [document.id, document]),
+  );
+
+  const policyItem = checklistByKey.get("POLICY");
+  const photosItem = checklistByKey.get("PHOTOS");
+  const estimateItem = checklistByKey.get("ESTIMATE");
+
+  assert(policyItem?.status === "PRESENT", "policy item is not present");
+  assert(policyItem.evidenceDocumentId !== null, "policy item has no evidence");
+  assert(
+    documentsById.get(policyItem.evidenceDocumentId)?.filename === "policy.pdf",
+    "policy evidence is not policy.pdf",
+  );
+  assert(photosItem?.status === "PRESENT", "photos item is not present");
+  assert(
+    photosItem.evidenceDocumentId !== null &&
+      documentsById.get(photosItem.evidenceDocumentId)?.kind === "PHOTO",
+    "photos evidence is not a photo",
+  );
+  assert(estimateItem?.status === "PRESENT", "estimate item is not present");
+  assert(
+    estimateItem.evidenceDocumentId !== null &&
+      documentsById.get(estimateItem.evidenceDocumentId)?.filename ===
+        "invoice.pdf",
+    "estimate evidence is not invoice.pdf",
+  );
+
+  for (const key of [
+    "CLAIM_FORM",
+    "DRIVING_LICENSE",
+    "VEHICLE_REGISTRATION",
+  ]) {
+    const item = checklistByKey.get(key);
+
+    assert(item !== undefined, `${key} item is missing`);
+    assert(!item.required, `${key} should be optional`);
+    assert(item.status === "MISSING", `${key} should be MISSING`);
+  }
+
+  for (const item of checklist) {
+    if (item.evidenceDocumentId !== null) {
+      assert(
+        documentsById.has(item.evidenceDocumentId),
+        `checklist evidence ${item.evidenceDocumentId} is outside the claim`,
+      );
+    }
+  }
 
   const clauses = await db
     .select()
@@ -528,6 +607,135 @@ async function demoPacketMatchesAndCitesClauses() {
     events.some((event) => event.type === "POLICY_CLAUSES_EXTRACTED"),
     "missing POLICY_CLAUSES_EXTRACTED event",
   );
+  assert(
+    events.some(
+      (event) =>
+        event.type === "DOCUMENTS_CHECKED" &&
+        event.payload.targetState === "DOCS_PENDING",
+    ),
+    "missing DOCUMENTS_CHECKED event",
+  );
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLAIM_STATE_CHANGED" &&
+        event.payload.from === "MATCHED" &&
+        event.payload.to === "DOCS_CHECKED",
+    ),
+    "missing MATCHED -> DOCS_CHECKED event",
+  );
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLAIM_STATE_CHANGED" &&
+        event.payload.from === "DOCS_CHECKED" &&
+        event.payload.to === "DOCS_PENDING",
+    ),
+    "missing DOCS_CHECKED -> DOCS_PENDING event",
+  );
+}
+
+async function completePacketMovesChecklistToReady() {
+  const directory = path.resolve("assets", "demo-packet");
+  const [policyBytes, photoBytes, invoiceBytes] = await Promise.all([
+    readFile(path.join(directory, "policy.pdf")),
+    readFile(path.join(directory, "damage-front.png")),
+    readFile(path.join(directory, "invoice.pdf")),
+  ]);
+
+  const created = await runEffect(
+    createClaimFromPacket({
+      emailSubject: "Smoke complete checklist",
+      policyNumber: "AP-2024-88421",
+      files: [
+        {
+          filename: "policy.pdf",
+          kind: "POLICY",
+          data: new Uint8Array(policyBytes),
+        },
+        {
+          filename: "damage-front.png",
+          kind: "PHOTO",
+          data: new Uint8Array(photoBytes),
+        },
+        {
+          filename: "invoice.pdf",
+          kind: "INVOICE",
+          data: new Uint8Array(invoiceBytes),
+        },
+        {
+          filename: "declaracao-amigavel.pdf",
+          kind: "FRIENDLY_STATEMENT",
+          data: new Uint8Array(invoiceBytes),
+        },
+      ],
+      limits: { maxFileBytes: 1024 * 1024, maxTotalBytes: 4 * 1024 * 1024 },
+      actor: "smoke",
+      now: new Date(),
+    }),
+  );
+
+  createdClaimIds.push(created.id);
+
+  for (;;) {
+    const result = await runWorkerOnce(
+      config(`smoke-complete-${randomUUID()}`),
+      workerHandlers,
+    );
+
+    if (!result.processed) {
+      break;
+    }
+  }
+
+  const [claimRow] = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.id, created.id));
+
+  assert(claimRow !== undefined, "complete claim row is missing");
+  assert(
+    claimRow.state === "READY",
+    `expected READY, got ${claimRow.state}`,
+  );
+
+  const checklist = await db
+    .select()
+    .from(checklistItems)
+    .where(eq(checklistItems.claimId, created.id));
+
+  assert(checklist.length === 7, `expected 7 checklist items, got ${checklist.length}`);
+
+  const required = checklist.filter((item) => item.required);
+
+  assert(required.length === 4, `expected 4 required items, got ${required.length}`);
+  assert(
+    required.every((item) => item.status === "PRESENT"),
+    "a required checklist item is not present",
+  );
+
+  const events = await db
+    .select()
+    .from(caseEvents)
+    .where(eq(caseEvents.claimId, created.id));
+
+  assert(
+    events.some(
+      (event) =>
+        event.type === "DOCUMENTS_CHECKED" &&
+        event.payload.targetState === "READY",
+    ),
+    "missing READY DOCUMENTS_CHECKED event",
+  );
+  assert(
+    events.some(
+      (event) =>
+        event.type === "CLAIM_STATE_CHANGED" &&
+        event.payload.from === "DOCS_CHECKED" &&
+        event.payload.to === "READY",
+    ),
+    "missing DOCS_CHECKED -> READY event",
+  );
 }
 
 const cases: readonly [string, () => Promise<void>][] = [
@@ -541,8 +749,12 @@ const cases: readonly [string, () => Promise<void>][] = [
   ["claim transition writes a case event", claimTransitionWritesCaseEvent],
   ["enqueue is idempotent", enqueueIsIdempotent],
   [
-    "demo packet matches the policy and cites clauses",
+    "demo packet matches, cites clauses and flags missing documents",
     demoPacketMatchesAndCitesClauses,
+  ],
+  [
+    "complete packet moves the checklist to READY",
+    completePacketMovesChecklistToReady,
   ],
 ];
 
