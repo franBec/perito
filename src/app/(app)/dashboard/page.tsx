@@ -1,6 +1,8 @@
+import Link from "next/link";
 import {
   CheckCircle2Icon,
   FileTextIcon,
+  FlaskConicalIcon,
   InboxIcon,
   ShieldAlertIcon,
   SparklesIcon,
@@ -8,35 +10,52 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { getDeskOverview } from "@/features/claims";
+import { runQuery } from "@/lib/query";
 
-const metrics = [
-  {
-    label: "Open claims",
-    value: "0",
-    hint: "No packets ingested yet",
-    icon: FileTextIcon,
-  },
-  {
-    label: "Awaiting approval",
-    value: "0",
-    hint: "Human gates stay empty",
-    icon: CheckCircle2Icon,
-  },
-  {
-    label: "Missing documents",
-    value: "0",
-    hint: "No client emails drafted",
-    icon: InboxIcon,
-  },
-  {
-    label: "Escalations",
-    value: "0",
-    hint: "No handovers yet",
-    icon: ShieldAlertIcon,
-  },
-];
+const createdFormat = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  const overview = await runQuery(getDeskOverview());
+
+  const metrics = [
+    {
+      label: "Open claims",
+      value: overview.openClaims,
+      hint: "Not closed or dead",
+      icon: FileTextIcon,
+    },
+    {
+      label: "Awaiting approval",
+      value: overview.pendingApprovals,
+      hint: "Emails and submissions",
+      icon: CheckCircle2Icon,
+    },
+    {
+      label: "Missing documents",
+      value: overview.documentsPending,
+      hint: "Waiting on the client",
+      icon: InboxIcon,
+    },
+    {
+      label: "Handover",
+      value: overview.openEscalations,
+      hint: "A person must decide",
+      icon: ShieldAlertIcon,
+    },
+  ];
+
   return (
     <div className="space-y-6 px-4 lg:px-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -66,7 +85,12 @@ export default function DashboardPage() {
               </div>
             </CardHeader>
             <CardContent>
-              <p className="text-3xl font-medium tracking-tight">
+              <p
+                data-testid={`dashboard-${metric.label
+                  .toLowerCase()
+                  .replaceAll(" ", "-")}`}
+                className="text-3xl font-medium tracking-tight"
+              >
                 {metric.value}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -80,40 +104,65 @@ export default function DashboardPage() {
       <div className="grid gap-4 lg:grid-cols-[1.4fr_0.6fr]">
         <Card>
           <CardHeader>
-            <CardTitle>No claims yet</CardTitle>
+            <CardTitle>Recent claims</CardTitle>
           </CardHeader>
-          <CardContent className="flex min-h-52 flex-col items-center justify-center gap-3 rounded-lg border border-dashed text-center">
-            <span className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-              <FileTextIcon className="size-5" />
-            </span>
-            <div>
-              <p className="font-medium">The desk is ready</p>
-              <p className="mt-1 max-w-md text-sm text-muted-foreground">
-                The claim intake and agent pipeline come next. This shell is
-                wired to Better Auth, Postgres and the Effect runtime.
-              </p>
-            </div>
+          <CardContent>
+            {overview.recentClaims.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No claims yet.</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Claim</TableHead>
+                    <TableHead>State</TableHead>
+                    <TableHead>Created</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {overview.recentClaims.map((claim) => (
+                    <TableRow key={claim.id}>
+                      <TableCell className="whitespace-normal">
+                        <Link
+                          href={`/claims/${claim.id}`}
+                          className="font-medium hover:underline"
+                        >
+                          {claim.summary ?? "Untitled claim"}
+                        </Link>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="secondary">{claim.stateLabel}</Badge>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {createdFormat.format(claim.createdAt)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
 
         <div className="grid gap-4">
           <Card size="sm">
             <CardHeader>
-              <CardTitle>Agent status</CardTitle>
+              <CardTitle>Queues</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Worker</span>
-                <Badge variant="outline">Idle</Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Runs today</span>
-                <span>0</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Last run</span>
-                <span>Never</span>
-              </div>
+              <Link
+                href="/approvals"
+                className="flex items-center justify-between hover:underline"
+              >
+                <span>Approvals</span>
+                <Badge variant="secondary">{overview.pendingApprovals}</Badge>
+              </Link>
+              <Link
+                href="/handover"
+                className="flex items-center justify-between hover:underline"
+              >
+                <span>Handover</span>
+                <Badge variant="secondary">{overview.openEscalations}</Badge>
+              </Link>
             </CardContent>
           </Card>
 
@@ -122,12 +171,15 @@ export default function DashboardPage() {
               <CardTitle>Evals</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Suite</span>
-                <Badge variant="outline">Not run</Badge>
-              </div>
+              <Link
+                href="/evals"
+                className="flex items-center justify-between hover:underline"
+              >
+                <span>Latest suite</span>
+                <FlaskConicalIcon className="size-4 text-muted-foreground" />
+              </Link>
               <p className="text-xs leading-5 text-muted-foreground">
-                Synthetic claim packets and regression metrics land here.
+                Synthetic claims and regression metrics.
               </p>
             </CardContent>
           </Card>

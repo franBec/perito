@@ -142,7 +142,7 @@ function ExtractedFacts({
     facts.some((fact) => fact.needsReview) || state === "NEEDS_HUMAN";
 
   return (
-    <Card data-testid="claim-facts">
+    <Card id="claim-facts" data-testid="claim-facts" className="scroll-mt-24">
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <CardTitle>Extracted facts</CardTitle>
         {facts.length > 0 ? (
@@ -452,7 +452,7 @@ export default async function ClaimDetailPage({
       />
 
       {claim.escalation !== null ? (
-        <EscalationCard escalation={claim.escalation} />
+        <EscalationCard claimId={claim.id} escalation={claim.escalation} />
       ) : null}
 
       <ExtractedFacts

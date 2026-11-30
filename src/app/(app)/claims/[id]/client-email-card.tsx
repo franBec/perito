@@ -175,7 +175,11 @@ export function ClientEmailCard({
   }
 
   return (
-    <Card data-testid="client-email-card">
+    <Card
+      id="client-email"
+      data-testid="client-email-card"
+      className="scroll-mt-24"
+    >
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <CardTitle>Client email</CardTitle>
         {email.status !== "NONE" ? (
