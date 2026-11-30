@@ -11,6 +11,7 @@ import {
   extractPolicyClauses,
   fillClaimForm,
   matchPolicy,
+  submitClaim,
 } from "@/features/claims";
 import type { JobHandlers } from "@/features/jobs";
 import { InternalError, UpstreamError } from "@/lib/errors";
@@ -161,6 +162,23 @@ export const workerHandlers: JobHandlers<AppServices> = {
     return fillClaimForm({
       claimId: parsed.data.claimId,
       now: () => new Date(),
+    }).pipe(Effect.asVoid);
+  },
+
+  "submit-claim": (job) => {
+    const parsed = claimIdPayloadSchema.safeParse(job.payload);
+
+    if (!parsed.success) {
+      return Effect.fail(
+        new InternalError({ message: "Invalid submission job payload" }),
+      );
+    }
+
+    return submitClaim({
+      claimId: parsed.data.claimId,
+      attempt: job.attempts,
+      maxAttempts: job.maxAttempts,
+      now: new Date(),
     }).pipe(Effect.asVoid);
   },
 };

@@ -22,6 +22,7 @@ import { runQuery } from "@/lib/query";
 
 import { ClaimFactsTable } from "./claim-facts-table";
 import { ClaimFormCard } from "./claim-form-card";
+import { ClaimSubmissionCard } from "./claim-submission-card";
 import { ChecklistCard } from "./checklist-card";
 import { ClientEmailCard } from "./client-email-card";
 import { CoverageCard } from "./coverage-card";
@@ -432,6 +433,12 @@ export default async function ClaimDetailPage({
         claimId={claim.id}
         state={claim.state}
         form={claim.form}
+      />
+
+      <ClaimSubmissionCard
+        claimId={claim.id}
+        state={claim.state}
+        submission={claim.submission}
       />
 
       {claim.escalation !== null ? (

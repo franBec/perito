@@ -25,12 +25,14 @@ export type {
   ClaimRunCallView,
   ClaimRunView,
   ClaimSummary,
+  ClaimSubmissionView,
   DocumentPageMeta,
   DocumentPageView,
   DocumentTextView,
   PolicyClauseView,
 } from "./application/dto";
 export { approveClientEmail } from "./application/use-cases/approve-client-email";
+export { approveSubmission } from "./application/use-cases/approve-submission";
 export { assessCoverage } from "./application/use-cases/assess-coverage";
 export { checkDocuments } from "./application/use-cases/check-documents";
 export { createClaimFromPacket } from "./application/use-cases/create-claim-from-packet";
@@ -47,8 +49,11 @@ export { listClaims } from "./application/use-cases/list-claims";
 export { matchPolicy } from "./application/use-cases/match-policy";
 export { regenerateClaimForm } from "./application/use-cases/regenerate-claim-form";
 export { rejectClientEmail } from "./application/use-cases/reject-client-email";
+export { rejectSubmission } from "./application/use-cases/reject-submission";
+export { requestSubmissionApproval } from "./application/use-cases/request-submission-approval";
 export { saveClaimFormInputs } from "./application/use-cases/save-claim-form-inputs";
 export { simulateClientReply } from "./application/use-cases/simulate-client-reply";
+export { submitClaim } from "./application/use-cases/submit-claim";
 export { transitionClaim } from "./application/use-cases/transition-claim";
 export type { ClaimState } from "./domain/claim";
 export {
@@ -88,6 +93,23 @@ export {
   type ClaimFormFieldKey,
   type FormFieldSource,
 } from "./domain/claim-form";
+export {
+  CLAIM_SUBMISSION_STATUSES,
+  SUBMISSION_FAILURE_REASONS,
+  SUBMISSION_STATUSES,
+  claimSubmissionStatusLabel,
+  claimSubmitPayloadSchema,
+  canDecideSubmission,
+  canRequestSubmission,
+  deriveSubmissionStatus,
+  submissionFailureReasonLabel,
+  submissionRetryCount,
+  submissionStatusLabel,
+  type ClaimSubmissionStatus,
+  type ClaimSubmitPayload,
+  type SubmissionFailureReason,
+  type SubmissionStatus,
+} from "./domain/claim-submission";
 export {
   CHECKLIST_ITEM_STATUSES,
   checklistItemStatusLabel,

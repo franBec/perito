@@ -78,7 +78,9 @@ export function ClaimFormCard({
   const [preview, setPreview] = useState(false);
 
   const busy = pending !== null;
-  const canEdit = form.status === "NEEDS_INPUT" || form.status === "FILLED";
+  const canEdit =
+    (form.status === "NEEDS_INPUT" || form.status === "FILLED") &&
+    (state === "COVERAGE_CHECKED" || state === "FORM_FILLED");
   const pdfHref =
     form.document === null
       ? null
@@ -369,8 +371,7 @@ export function ClaimFormCard({
 
         {form.readyForSubmission ? (
           <p className="text-xs text-muted-foreground">
-            Every required field is present. Submission approval is the next
-            step.
+            Every required field is present. Use the submission card below.
           </p>
         ) : null}
 

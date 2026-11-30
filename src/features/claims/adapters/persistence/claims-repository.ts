@@ -22,6 +22,7 @@ import {
   outbox,
   policies,
   policyClauses,
+  submissions,
 } from "@/db/schema";
 import { Db } from "@/effect/services/db";
 import type {
@@ -39,6 +40,7 @@ import type {
   ClaimPolicyMatchView,
   ClaimRunView,
   ClaimSummary,
+  ClaimSubmissionView,
   DocumentPageView,
   DocumentTextView,
   PolicyClauseView,
@@ -67,6 +69,10 @@ import {
   claimFormReadyForSubmission,
   isClaimFormFieldKey,
 } from "../../domain/claim-form";
+import {
+  claimSubmitPayloadSchema,
+  deriveSubmissionStatus,
+} from "../../domain/claim-submission";
 import {
   POLICY_MATCH_DETAILS,
   POLICY_MATCH_METHODS,
@@ -873,6 +879,93 @@ export const ClaimsRepositoryLive = Layer.effect(
               error: formError,
             };
 
+            const [submissionApprovalRow] = await db
+              .select({
+                id: approvals.id,
+                status: approvals.status,
+                payload: approvals.payload,
+                decidedBy: approvals.decidedBy,
+                decidedAt: approvals.decidedAt,
+                reason: approvals.reason,
+              })
+              .from(approvals)
+              .where(
+                and(
+                  eq(approvals.claimId, id),
+                  eq(approvals.type, "CLAIM_SUBMIT"),
+                ),
+              )
+              .orderBy(desc(approvals.createdAt), desc(approvals.id))
+              .limit(1);
+
+            const [submissionRow] = await db
+              .select({
+                id: submissions.id,
+                status: submissions.status,
+                gateway: submissions.gateway,
+                reference: submissions.reference,
+                submittedAt: submissions.submittedAt,
+                attempts: submissions.attempts,
+                lastError: submissions.lastError,
+                simulateOutage: submissions.simulateOutage,
+                formDocumentId: submissions.formDocumentId,
+              })
+              .from(submissions)
+              .where(eq(submissions.claimId, id))
+              .limit(1);
+
+            const [submitJobRow] = await db
+              .select({
+                maxAttempts: jobs.maxAttempts,
+                status: jobs.status,
+                lastError: jobs.lastError,
+              })
+              .from(jobs)
+              .where(and(eq(jobs.claimId, id), eq(jobs.step, "submit-claim")))
+              .orderBy(desc(jobs.createdAt), desc(jobs.id))
+              .limit(1);
+
+            const submissionApprovalPayload =
+              submissionApprovalRow === undefined
+                ? null
+                : claimSubmitPayloadSchema.safeParse(
+                    submissionApprovalRow.payload,
+                  );
+            const submissionFormDocumentId =
+              submissionRow?.formDocumentId ??
+              (submissionApprovalPayload?.success === true
+                ? submissionApprovalPayload.data.documentId
+                : null);
+            const submissionFormDocument =
+              submissionFormDocumentId === null
+                ? undefined
+                : documentsById.get(submissionFormDocumentId);
+
+            const submission: ClaimSubmissionView = {
+              status: deriveSubmissionStatus({
+                claimState: row.state,
+                approvalStatus: submissionApprovalRow?.status ?? null,
+                submissionStatus: submissionRow?.status ?? null,
+                formReady: form.readyForSubmission,
+              }),
+              approvalId: submissionApprovalRow?.id ?? null,
+              approvalStatus: submissionApprovalRow?.status ?? null,
+              decidedBy: submissionApprovalRow?.decidedBy ?? null,
+              decidedAt: submissionApprovalRow?.decidedAt ?? null,
+              reason: submissionApprovalRow?.reason ?? null,
+              submissionId: submissionRow?.id ?? null,
+              gateway: submissionRow?.gateway ?? null,
+              reference: submissionRow?.reference ?? null,
+              submittedAt: submissionRow?.submittedAt ?? null,
+              attempts: submissionRow?.attempts ?? 0,
+              maxAttempts: submitJobRow?.maxAttempts ?? null,
+              lastError:
+                submissionRow?.lastError ?? submitJobRow?.lastError ?? null,
+              simulateOutage: submissionRow?.simulateOutage ?? false,
+              formDocumentId: submissionFormDocumentId,
+              formFilename: submissionFormDocument?.filename ?? null,
+            };
+
             return {
               id: row.id,
               state: row.state,
@@ -887,6 +980,7 @@ export const ClaimsRepositoryLive = Layer.effect(
               coverage,
               escalation,
               form,
+              submission,
               documents: documentRows,
               facts,
               runs,

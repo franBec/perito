@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const APPROVAL_TYPES = ["EMAIL_SEND"] as const;
+export const APPROVAL_TYPES = ["EMAIL_SEND", "CLAIM_SUBMIT"] as const;
 
 export type ApprovalType = (typeof APPROVAL_TYPES)[number];
 

@@ -8,6 +8,7 @@ import type {
 import type { ChecklistItemStatus } from "../domain/checklist";
 import type { ClaimFactField } from "../domain/claim-facts";
 import type { FormFieldSource } from "../domain/claim-form";
+import type { ClaimSubmissionStatus } from "../domain/claim-submission";
 import type {
   DocumentExtractionStatus,
   DocumentKind,
@@ -209,6 +210,25 @@ export type ClaimFormView = {
   error: string | null;
 };
 
+export type ClaimSubmissionView = {
+  status: ClaimSubmissionStatus;
+  approvalId: string | null;
+  approvalStatus: ApprovalStatus | null;
+  decidedBy: string | null;
+  decidedAt: Date | null;
+  reason: string | null;
+  submissionId: string | null;
+  gateway: string | null;
+  reference: string | null;
+  submittedAt: Date | null;
+  attempts: number;
+  maxAttempts: number | null;
+  lastError: string | null;
+  simulateOutage: boolean;
+  formDocumentId: string | null;
+  formFilename: string | null;
+};
+
 export type ClaimDetail = {
   id: string;
   state: ClaimState;
@@ -223,6 +243,7 @@ export type ClaimDetail = {
   coverage: ClaimCoverageView;
   escalation: ClaimEscalationView | null;
   form: ClaimFormView;
+  submission: ClaimSubmissionView;
   documents: ClaimDocument[];
   facts: ClaimFactView[];
   runs: ClaimRunView[];
