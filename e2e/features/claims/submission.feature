@@ -29,7 +29,7 @@ Feature: Claim submission and receipt
     When I open the claim page from the submission approval
     And I enable the simulated insurer outage
     And I approve the submission
-    Then I eventually see the claim submission status "Submitted"
+    Then I see the submission finish without a reload
     And I eventually see the claim state "Submitted"
     And I see the submission receipt reference
     And I see the submission took 2 attempts

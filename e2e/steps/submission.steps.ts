@@ -57,6 +57,15 @@ Then("I see the submission receipt reference", async ({ page }) => {
   );
 });
 
+Then("I see the submission finish without a reload", async ({ page }) => {
+  // The approve action refreshes once into Submitting. Only the auto-refresh
+  // island can move the card to Submitted.
+  await expect(page.getByTestId("claim-submission-status")).toHaveText(
+    "Submitted",
+    { timeout: 20_000 },
+  );
+});
+
 Then(
   "I see the submission took {int} attempts",
   async ({ page }, attempts: number) => {
