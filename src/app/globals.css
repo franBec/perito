@@ -126,4 +126,10 @@
   html {
     @apply font-sans;
   }
+  /* Native select popups ignore inherited colors. Pin them to the theme so dark
+     mode does not render white text on the browser's white sheet. */
+  select option,
+  select optgroup {
+    @apply bg-popover text-popover-foreground;
+  }
 }
