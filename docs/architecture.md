@@ -111,6 +111,46 @@ internal.
 Never put a Postgres message, prompt text or stack trace in `AppError.message`.
 Log the cause with `lib/logger`.
 
+## Client state and forms
+
+Perito has no React Hook Form, no TanStack Query and no Zustand/Jotai. This is
+deliberate.
+
+- Server components read through `runQuery`. Data reaches islands as DTO props
+  from `application/dto.ts`.
+- Mutations are server actions returning `ActionResult<T>`. On success the
+  action calls `revalidatePath` and the card calls `router.refresh()`.
+- Zod validates at the boundary. Pure domain functions return field errors,
+  such as `claimFormInputIssues`.
+- One client `fetch` exists: `POST /api/claims`, for multipart upload.
+
+### Forms
+
+There are four forms and at most ten fields in one of them. Login uses
+`useActionState` and works without JS. Intake uses an uncontrolled file input,
+`FormData` and a route handler. The client email and claim form cards use local
+`useState`. React Hook Form would add a second error channel next to
+`ActionResult` for little gain. Revisit only for cross-field validation, a
+multi-step form or field arrays.
+
+### Server data
+
+There is no client cache. The Next router cache plus `revalidatePath` is the
+cache. TanStack Query would need client fetches, duplicate that cache and serve
+stale cards after a worker write.
+
+Known gap: nothing polls worker progress. A card in `PENDING` needs a manual
+reload, and the BDD steps reload explicitly. The fix is an interval calling
+`router.refresh()` guarded by `document.visibilityState`, not a query library.
+
+### Shared client state
+
+There is no shared client store. Prop depth is one: page to card. Theme is
+`next-themes`, sidebar open state is local plus a cookie, and the breakpoint is
+`useSyncExternalStore`. Zustand/Jotai would duplicate server state that only the
+worker changes. Revisit for a multi-step wizard, a bulk approvals queue with
+optimistic updates, or offline drafts.
+
 ## Persistence
 
 Drizzle is a query builder, not a repository. Each aggregate has a small
